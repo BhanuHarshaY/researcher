@@ -1,7 +1,11 @@
 {
   "paper_set_version": 2,
   "criteria_version": 2,
+  "outline_version": 2,
+  "outline_approved_by": "gpaper_set-t2-r1",
+  "outline_source": "gate",
   "included": ["T001", "T002", "T003", "T004"],
+  "not_discussed": [],
   "outline": [
     {"section_id": "S1", "title": "Randomized and crossover studies", "papers": ["T001", "T002", "T004"]},
     {"section_id": "S2", "title": "Quasi-experimental studies", "papers": ["T003"]}

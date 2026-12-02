@@ -138,8 +138,9 @@
       "turn": 1,
       "round": 1,
       "criteria_version": 1,
-      "title": "Approve the paper set for criteria v1: 6 included, 4 excluded",
-      "text": "Approve the paper set for criteria v1: 6 included, 4 excluded\nOn approve: I outline and write the review from the 6 included papers only.\nIncluded (6)\n 1. [T001] Retrieval practice quizzes improve exam performance in introductory biology (2019) · full · status: no notice found\n 2. [T002] Low-stakes weekly quizzing and long-term retention in undergraduate physics (2020) · snippet · status: no notice found\n 3. [T003] Spaced retrieval practice in a large-enrollment general chemistry course (2021) · snippet · status: no notice found\n 4. [T004] The testing effect in undergraduate engineering statics (2018) · full · found only in the references of T001, T002, T003 · status: sweep only\n 5. [T005] Online flashcard retrieval practice and final exam scores in undergraduate statistics (2022) · snippet · status: sweep only\n 6. [T007] Daily retrieval practice doubles exam scores in undergraduate calculus (2021) · snippet · status: sweep only\nStatus flags (1)\n 7. [T006] Retrieval practice quizzes and exam performance in introductory biology (2018, EdArXiv) · exclude · C5: journal version is [T001]\nOutside your scope (2)\n 8. [T009] Retrieval practice in middle school science classrooms (2020) · K-12 study · C1 · snippet: \"Seventh- and eighth-grade science students\"\n 9. [T010] Simulation-based retrieval practice for procedural skills in medical residents (2021) · medical training · C1 · snippet: \"Internal medicine residents\"\nExcluded by criterion\n10. C4 review or meta-analysis (1): [T008] The testing effect in college classrooms: a meta-analysis (2017)\nCoverage: 3 searches, none truncated; 10 papers seen (2 full records, 8 snippets); citations followed from 4 papers. Cited by 4 included papers but excluded: [T008] (C4). Status: 3 included papers checked one by one, 3 covered only by the notice sweep.\nReply: approve, or edit (move a paper, name a paper you expected, change a category's scope).",
+      "outline_version": 1,
+      "title": "Approve the paper set and outline for criteria v1: 6 included, 4 excluded, 2 sections",
+      "text": "Approve the paper set and outline for criteria v1: 6 included, 4 excluded, 2 sections\nOn approve: I write the review from the 6 included papers only, following the outline below.\nIncluded (6)\n 1. [T001] Retrieval practice quizzes improve exam performance in introductory biology (2019) · full · status: no notice found · S1\n 2. [T002] Low-stakes weekly quizzing and long-term retention in undergraduate physics (2020) · snippet · status: no notice found · S1\n 3. [T003] Spaced retrieval practice in a large-enrollment general chemistry course (2021) · snippet · status: no notice found · S2\n 4. [T004] The testing effect in undergraduate engineering statics (2018) · full · found only in the references of T001, T002, T003 · status: sweep only · S1\n 5. [T005] Online flashcard retrieval practice and final exam scores in undergraduate statistics (2022) · snippet · status: sweep only · S2\n 6. [T007] Daily retrieval practice doubles exam scores in undergraduate calculus (2021) · snippet · status: sweep only · S2\nStatus flags (1)\n 7. [T006] Retrieval practice quizzes and exam performance in introductory biology (2018, EdArXiv) · exclude · C5: journal version is [T001]\nOutside your scope (2)\n 8. [T009] Retrieval practice in middle school science classrooms (2020) · K-12 study · C1 · snippet: \"Seventh- and eighth-grade science students\"\n 9. [T010] Simulation-based retrieval practice for procedural skills in medical residents (2021) · medical training · C1 · snippet: \"Internal medicine residents\"\nExcluded by criterion\n10. C4 review or meta-analysis (1): [T008] The testing effect in college classrooms: a meta-analysis (2017)\nOutline (2 sections; none left out)\n11. [S1] Randomized and crossover studies: T001, T002, T004\n12. [S2] Quasi-experimental and correlational studies: T003, T005, T007\nCoverage: 3 searches, none truncated; 10 papers seen (2 full records, 8 snippets); citations followed from 4 papers. Cited by 4 included papers but excluded: [T008] (C4). Status: 3 included papers checked one by one, 3 covered only by the notice sweep.\nReply: approve, or edit (move a paper, name a paper you expected, change a category's scope, or change the outline: add, rename, remove or reorder sections, or move a paper to another section or to \"not discussed\").",
       "items": [
         {
           "n": 1,
@@ -168,7 +169,8 @@
             "Q1",
             "Q2",
             "Q3"
-          ]
+          ],
+          "section_id": "S1"
         },
         {
           "n": 2,
@@ -196,7 +198,8 @@
           "found_by": [
             "Q1",
             "Q2"
-          ]
+          ],
+          "section_id": "S1"
         },
         {
           "n": 3,
@@ -225,7 +228,8 @@
             "Q1",
             "Q2",
             "Q3"
-          ]
+          ],
+          "section_id": "S2"
         },
         {
           "n": 4,
@@ -254,7 +258,8 @@
             "references:T001",
             "references:T002",
             "references:T003"
-          ]
+          ],
+          "section_id": "S1"
         },
         {
           "n": 5,
@@ -283,7 +288,8 @@
             "Q1",
             "Q2",
             "Q3"
-          ]
+          ],
+          "section_id": "S2"
         },
         {
           "n": 6,
@@ -311,7 +317,8 @@
           "found_by": [
             "Q1",
             "Q3"
-          ]
+          ],
+          "section_id": "S2"
         },
         {
           "n": 7,
@@ -340,7 +347,8 @@
             "Q1",
             "Q2",
             "Q3"
-          ]
+          ],
+          "section_id": null
         },
         {
           "n": 8,
@@ -368,7 +376,8 @@
           "found_by": [
             "Q1",
             "Q3"
-          ]
+          ],
+          "section_id": null
         },
         {
           "n": 9,
@@ -396,7 +405,8 @@
           "found_by": [
             "Q1",
             "Q3"
-          ]
+          ],
+          "section_id": null
         },
         {
           "n": 10,
@@ -425,9 +435,35 @@
             "Q1",
             "Q2",
             "Q3"
+          ],
+          "section_id": null
+        },
+        {
+          "n": 11,
+          "type": "section",
+          "section_id": "S1",
+          "title": "Randomized and crossover studies",
+          "order": 1,
+          "papers": [
+            "T001",
+            "T002",
+            "T004"
+          ]
+        },
+        {
+          "n": 12,
+          "type": "section",
+          "section_id": "S2",
+          "title": "Quasi-experimental and correlational studies",
+          "order": 2,
+          "papers": [
+            "T003",
+            "T005",
+            "T007"
           ]
         }
       ],
+      "not_discussed": [],
       "coverage": {
         "queries": [
           {
@@ -504,7 +540,12 @@
       "edit_ops": [
         "move",
         "expect_paper",
-        "set_scope"
+        "set_scope",
+        "add_section",
+        "rename_section",
+        "remove_section",
+        "reorder_sections",
+        "assign_section"
       ],
       "budget": {
         "cap": 40,
@@ -542,6 +583,13 @@
           "value": {
             "to": "exclude",
             "criterion_id": "C2"
+          }
+        },
+        {
+          "op": "rename_section",
+          "target": "S2",
+          "value": {
+            "title": "Non-randomized studies"
           }
         }
       ],

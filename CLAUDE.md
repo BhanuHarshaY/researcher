@@ -1,6 +1,6 @@
 # CLAUDE.md: Lit-Review Agent Test Cases (CS 6983, Team 6)
 
-This file is the spec for this repo. Read it fully before writing code. Follow it exactly unless the user says otherwise.
+This file is the spec for this repo. Read it fully before writing code. Follow it exactly unless the user says otherwise. For the proposed agent, [DESIGN.md](DESIGN.md) is the source of truth (see "Proposed agent" below).
 
 ## Goal
 
@@ -8,7 +8,7 @@ Build a resettable test environment with **3 test cases** for a literature-revie
 - runs in two modes: `sim` (an LLM plays the user) and `human` (a person plays the user), through the **same chat channel**
 - runs a **baseline agent** modelled on Claude Research
 - writes one output folder per run: `trajectory.json`, `reward.json`, `config.json`
-- will later also run our **proposed agent** (not built yet; keep a stub)
+- will later also run our **proposed agent** (not built yet; keep a stub). Its design is [DESIGN.md](DESIGN.md) v1.
 
 Deadline: Monday Nov 16, 11:59pm. Prefer simple, working code over clever code.
 
@@ -17,31 +17,47 @@ Deadline: Monday Nov 16, 11:59pm. Prefer simple, working code over clever code.
 - Never commit API keys. Read `ANTHROPIC_API_KEY` from `.env` (gitignored). Commit `.env.example` only.
 - Never commit Docker images.
 - The model is pinned. Read model names from `config/models.yaml`. Never hard-code a model name elsewhere.
-- The baseline agent and the proposed agent must use the **same agent model** and the **same search tools**.
+- The baseline agent and the proposed agent must use the **same search tools**.
+- Agent models follow an approved exception (DESIGN.md §6):
+  - The proposed agent uses **Sonnet 5.5 in every case** (professor-approved; OD1, 23 Nov 2026).
+  - The case 1–2 automated baselines are the stored **Opus 5.5** runs. **Never rerun them.** The case 3 baseline ran on Sonnet 5.5, like-for-like.
+  - User-study baseline sessions use **Sonnet 5.5** (OD23).
+  - Every case 1–2 result is reported with this model caveat.
 - All literature search is **mocked** from a frozen per-case corpus. No live search calls at run time.
 - Every run must be reproducible from a fresh container.
 - Core metric names in `reward.json` are fixed (see below) and identical across all cases.
 - Never include Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com> in commit message.
 
+## Working rules
+
+- **No commits unless asked.** Don't commit or push unless the user asks for it. Show the diff instead.
+- **No paid calls without asking.** Before any command that spends model credits (Anthropic or Gemini), such as `harness.run`, `harness.metrics.score`, or a calibration or final run, list the exact commands with a cost estimate and wait for a go-ahead. Free checks need no approval: the unit tests, `corpus_tools.validate`, `harness.metrics.replay` and `harness.metrics.summarize`.
+- **Don't edit the baseline.** `harness/agents/baseline.py`, `harness/agents/baseline_prompt.md` and the stored baseline runs under `runs/` stay as they are.
+- **Don't edit the case files.** Nothing in `cases/case1_systematic_review/`, `cases/case2_related_work/`, `cases/case3_field_map/` or `cases/_toy/` changes, DOC.md files included, unless the user explicitly asks. Corpus files change only through `corpus_tools/`. New dev cases (DESIGN.md §7.4) get their own folders.
+
 ## Models (`config/models.yaml`)
 
 ```yaml
-agent_model: claude-sonnet-5-5   # baseline and proposed agent, same model
+agent_model: claude-sonnet-5-5   # proposed agent (all cases), case 3 baseline, user-study baseline sessions
 sim_user_model: claude-sonnet-5-5 # simulated user
 judge_model: claude-sonnet-5-5 # claim-support judging in metrics
 temperature: 1.0                 # default; record in config.json
 ```
+
+The case 1–2 final baselines were run with `claude-opus-5-5`, as their `config.json` files record. They are kept as they are (OD1): don't switch `agent_model` to reproduce or rerun them.
 
 ## Repo structure
 
 ```
 .
 ├── CLAUDE.md
+├── DESIGN.md                    # proposed agent design (v1, frozen 1 Dec 2026): the source of truth for it
 ├── README.md                    # team-level: how to build, run, where things are
 ├── docker-compose.yml
 ├── Dockerfile
 ├── .env.example
 ├── config/models.yaml
+├── design/samples/              # sample input files for the proposed agent's modules
 ├── harness/
 │   ├── run.py                   # entry point
 │   ├── channel.py               # chat channel shared by sim user and human
@@ -215,15 +231,24 @@ source_review: "full citation of the published review / survey"
 | case2_related_work | Related-work section | Misattribution, missed key paper | Two similar papers with different findings in the corpus. One key paper is `hidden_from_search` and reachable only through citations. Claims judged against passages. |
 | case3_field_map | Map a field | Scope drift, can't steer, not reproducible | A broad question with an adjacent off-topic cluster in the corpus. Follow-up tightens the criteria after the first report. `rerun_overlap` across the 5 runs. |
 
-## Proposed agent (path only, for now)
+## Proposed agent
 
-`proposed.py` is a stub. DOC.md for each case explains how the proposed agent (LangGraph pipeline: locked criteria, query approval gate, three screeners, paper-set gate, outline-then-draft with claim checks, append-only log) would run on the **same** case, tools, channel and metrics. In sim mode the persona answers its gates. In human mode the person does.
+**[DESIGN.md](DESIGN.md) (v1, frozen 1 Dec 2026) is the source of truth for the proposed agent.** It covers the architecture, contracts, gates, simulated-user gate rules, evaluation plan, budget and decisions. Where this file, or section 7 of a case's DOC.md, says something different about the proposed agent, DESIGN.md wins. Those DOC.md sections predate it: for example, they say the proposed agent must run on Opus for cases 1–2, which OD1 replaced. Changes to DESIGN.md need team agreement and an entry in its decision log (§12).
+
+In short, it is a LangGraph pipeline with:
+- two gates (G1: criteria and queries; G2: paper set and outline);
+- three screeners with a quote-checked screening record;
+- status checks and citation chasing;
+- drafting from linked passages, with a claim checker;
+- an append-only log.
+
+It runs on the **same** cases, tools, chat channel and metrics as the baseline. In sim mode the simulated user answers its gates under fixed rules; in human mode the person does. `harness/agents/proposed.py` stays a stub until its code lands.
 
 ---
 
 # Build phases: prompts to give Claude Code
 
-Run these one at a time. After each phase, commit.
+Run these one at a time. Commit after a phase only when the user asks (see "Working rules").
 
 ## Phase 1: Harness (do first)
 

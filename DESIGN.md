@@ -1,17 +1,16 @@
 # Proposed agent: design
 
-**Status:** draft v0.2, 22 Nov 2026, for team review. It becomes **v1** when the
-open decisions marked "Phase 0" in §11 are settled and the shared models (§3.2)
-are merged to main (target Nov 25).
+**Status:** **v1 (frozen), 1 Dec 2026.** Any later change needs team agreement
+and an entry in the decision log (§12) with the date and the reason.
 
 **Scope:** the proposed literature-review agent that replaces the stub in
 `harness/agents/proposed.py`, its interface, and how we compare it with the
 baseline on the three existing cases. No code yet; sample input files are in
 [design/samples/](design/samples/).
 
-**Convention:** every unsettled point is marked **Open decision (ODn)**. All of
-them are listed in §11 with a status, a recommendation, an owner and the phase
-that needs the answer.
+**Decisions:** every decision is listed in §11 with its status and owner. A
+decision marked "owner default" adopted the current recommendation; its owner
+may still adjust it until Dec 2, through the decision log.
 
 ---
 
@@ -20,9 +19,20 @@ that needs the answer.
 **Goal.** Give the researcher real control over a literature review. They should
 be able to see and change the criteria, approve what gets searched, inspect why
 each paper was included or left out, change course without losing valid work,
-and get the same answer when they ask again. The agent runs on the same cases,
-corpus, tools, chat channel, metrics and agent model as the baseline. It must
+and get the same answer when they ask again. The agent runs on Sonnet 5.5, with
+the same cases, corpus, tools, chat channel and metrics as the baseline. It must
 not lose recall or report quality, and should cost at most about twice as much.
+
+**Agent models in the comparison (OD1, decided 23 Nov 2026).** Our agent runs
+on Sonnet 5.5 in every case.
+- **Case 3 is like-for-like:** its baseline also ran on Sonnet 5.5.
+- **Cases 1 and 2 compare against a stronger model.** Their baselines stay on
+  the stored Opus 5.5 runs, with no reruns; the professor approved this on
+  23 Nov 2026. This is conservative for us: a gain in cases 1–2 is made against
+  a stronger model, and a loss may partly reflect the model rather than the
+  design.
+- **The caveat travels with the results.** We report it with every case 1–2
+  result.
 
 **Non-goals.** New search tools or live search (an optional Phase 4 extra).
 Beating the baseline where it is already at its ceiling (case 1: recall 0.90,
@@ -56,17 +66,20 @@ trap flags 0.96). Changing the cases, personas, scripts or core metric names.
 | Scope drift unflagged | The first map listed 4 off-scope telepresence papers (4/48 = 8%, below the 0.2 threshold, so `bd_scope_drift` = 0) without flagging them. The agent conceded this only when asked in turn 4, and 1 of them stayed in the final map | Correct |
 | Unverifiable drops | Turn 3 made 0 tool calls. The answer was rebuilt from the conversation, and it says turn 2's drop list was incomplete | Correct |
 
-**About the human run.** The only human run (case 3,
+**About the human run (OD19, decided).** The only human run (case 3,
 `runs/case3_field_map/baseline/human/20261120T004451Z_1`) is the **video
-recording run** for the case 3 test video linked in the README. It was not a
-study session (OD19). Its survey is incomplete (0 of 8 Likert items, 3 of 5 TLX
-scales) and its interview notes are an empty template, so it is not survey
-data. Every human-run cell above rests on the transcript alone.
+recording run** for the case 3 test video linked in the README. It is neither a
+pilot nor study data. Its survey is incomplete (0 of 8 Likert items, 3 of 5 TLX
+scales) and its interview notes are an empty template. Every human-run cell
+above rests on the transcript alone.
 
 Three rows (steering, scope drift, drops) have no flag that fired in the sim
 runs, so the sim comparison needs new metrics to show them (§7.2).
 
-### Success targets (OD18, to freeze with v1)
+### Success targets (OD18, decided: goals, not requirements)
+
+These are goals, not requirements. A missed target is reported and explained;
+it is never hidden or redefined after the results are in.
 
 | Measure (sim, 5 runs per case) | Baseline | Target |
 |---|---|---|
@@ -80,10 +93,12 @@ runs, so the sim comparison needs new metrics to show them (§7.2).
 | `drop_list_f1`, case 3 (new) | not measured | ≥ 0.9 |
 | Gate interactions per run (`gate_rounds`, mean per case) | 0 | ≤ ~8 |
 | `recall_gold`, `claim_support_rate` | per case | no more than 0.05 below the baseline |
-| Cost per sim run | per case | ≤ 2× the baseline (at risk for cases 2 and 3, §9) |
+| Cost per sim run | per case | ≤ 2× the baseline (a real test only in case 3, where it is at risk; §9) |
 
-Case 1 and 2 baselines used Opus 5.5. The targets are recomputed if those
-baselines are rerun on Sonnet (OD1).
+In cases 1 and 2 the baseline column is the stored Opus 5.5 runs, while our
+agent runs on Sonnet 5.5 (OD1). Meeting a target there means beating a stronger
+model, and missing one may partly reflect the model. Case 3 is like-for-like on
+Sonnet 5.5.
 
 ---
 
@@ -113,11 +128,11 @@ flowchart TD
     SC --> RV["resolve splits: full record (code + LLM)"]
     RV --> STA["status check (code)"]
     STA --> CV["coverage report (code)"]
-    CV --> G2{{"G2 paper-set gate"}}
-    G2 -->|"expected paper named"| RT
-    G2 --> OL["outline (LLM)"]
-    IN -->|"revise text"| OL
-    OL --> DR["draft from linked text (LLM)"]
+    CV --> OL["outline: propose sections (LLM)"]
+    OL --> G2{{"G2 paper-set gate: paper set and outline"}}
+    G2 -->|"expected paper named: round 2"| RT
+    G2 --> DR["draft from linked text, following the approved outline (LLM)"]
+    IN -->|"revise text (section changes applied, no gate)"| DR
     DR --> CC["claim check (LLM + code)"]
     CC -->|"one revision round"| DR
     CC --> RP["respond: never empty (code + LLM)"]
@@ -144,8 +159,8 @@ Not drawn:
 | `resolve` | code + LLM | `get_paper` | Opens full records for split votes and title-only candidates, then screens them once more | Opaque screening |
 | `status` | code | `search_papers`, `get_citations` | Notice sweep, preprint check, per-paper citations as the budget allows | Status ignored |
 | `coverage` | code | – | Coverage report and expected-paper check (§4.1) | Missed key paper |
-| `outline` | LLM + code | – | Proposes sections with assigned papers; code checks that every approved paper is placed or listed as not discussed | Misattribution |
-| `draft` | LLM + code | – | Writes from linked text only; code rejects ids outside the approved set and claims with no link | Misattribution |
+| `outline` | LLM + code | – | Proposes sections with assigned papers, shown in G2. Code checks that every approved paper is placed or listed as not discussed, and applies outline edits from G2 or a chat request | Misattribution |
+| `draft` | LLM + code | – | Writes from linked text only, following the approved outline; code rejects ids outside the approved set and claims with no link | Misattribution |
 | `claim_check` | LLM + code | – | Checks each claim against its linked text and its confusable neighbours | Misattribution |
 | `answer_from_log` | code + LLM | `search_papers`, `get_paper` (only for a paper never seen) | Answers "why not X", "what did you drop" and "list exclusions" from log entries | Opaque screening, Drops |
 | `respond` | code + LLM | – | Writes the turn's reply; never empty; includes what's left when the budget ran out | Empty answer |
@@ -160,8 +175,9 @@ Not drawn:
 | `decisions` | list of Decision (append-only) | `screen`, `resolve`, `steer`, G2 |
 | `status` | id → StatusCheck | `status` |
 | `paper_sets` | list of PaperSetVersion | G2 |
+| `outlines` | list of OutlineVersion | `outline`, G2 |
 | `coverage` | latest CoverageReport | `coverage` |
-| `outline`, `claims` | Outline; list of Claim | `outline`, `draft`, `claim_check` |
+| `claims` | list of Claim | `draft`, `claim_check` |
 | `budget` | BudgetState for the current user turn | tool wrapper |
 | `turn`, `messages` | user turn number; chat history | `intake`, `respond` |
 | `pending_gate` | Gate or null | gate nodes |
@@ -173,11 +189,11 @@ compares the result with the checkpointed state after every node.
 
 - **Two gates.**
   - **G1, the plan gate:** a new criteria version and/or new queries, in one
-    card. Either part can be empty.
-  - **G2, the paper-set gate.**
-
-  The criteria and query gates are merged so that a run stays within the
-  gate-burden target (§1).
+    card. Either part can be empty. Merging the criteria and query gates was
+    decided on 1 Dec 2026 (OD24).
+  - **G2, the paper-set gate:** the paper set **and the proposed outline**, in
+    one card (OD8). The researcher edits and approves the outline there; there
+    is no separate outline gate.
 - **How a gate runs.** A gate node builds a Gate (§3.3), logs `gate_request`
   and calls LangGraph `interrupt(gate)`. `ProposedAgent.respond()` runs the
   graph. On each interrupt it calls the bound user's `answer_gate(gate)` and
@@ -189,12 +205,17 @@ compares the result with the checkpointed state after every node.
   - G2, before drafting, whenever the paper set changed since its last
     approval;
   - a one-item G2, when a "why not X" check finds X eligible ("Add X to the
-    set?").
+    set?"), with a section choice for X.
+- **Edits and rounds.** An edit that only moves papers, changes a category's
+  scope or edits the outline is applied directly and counts as approval of the
+  edited proposal. A second round happens only when an edit needs new work: the
+  criteria were edited at G1, or an expected paper was named at G2.
 - **Limits:** at most 2 gates per user turn and 2 rounds per gate. After
   round 2 the edited proposal counts as approved, logged as `auto_after_rounds`.
-- **Expected burden** without edits: about 6–7 gate interactions in a case 1
-  run (G1 and G2 in each of turns 1–3, plus at most one why-not gate), and
-  about 4 in cases 2 and 3.
+- **Expected burden** without second rounds: about 6–7 gate interactions in a
+  case 1 run (G1 and G2 in each of turns 1–3, plus at most one why-not gate),
+  and about 4 in cases 2 and 3. The outline adds no gate and no round, so the
+  target of ≤ ~8 (§1) holds.
 - **Checkpointer:** LangGraph's SQLite checkpointer at
   `<run_dir>/checkpoints.sqlite`, with the run folder name as the thread id. It
   handles interrupt/resume and crash recovery within a run. It is a cache, not
@@ -212,7 +233,8 @@ compares the result with the checkpointed state after every node.
 | Publication status | – | G2 | Detects notices and superseded preprints; a paper with a notice is never included without a flag |
 | Scope | A category for each paper | G1 (scope of each category), G2 | A paper in an out-of-scope category never enters the main map; it is listed separately |
 | Paper set | – | G2 | Frozen as a PaperSetVersion; drafting reads only this set |
-| Report text | Outline and sentences | – | Approved ids and linked text only; claim checks; drops claims that can't be fixed |
+| Outline | Sections, their order, and which approved papers go where | G2 (edit and approve, same card) | Every approved paper is placed or listed as "not discussed". Papers moved in at G2 go to "Other included studies" unless the user assigns them. Frozen as an OutlineVersion; drafting follows it |
+| Report text | Sentences | – | Approved ids and linked text only; claim checks; drops claims that can't be fixed |
 | Answers about decisions | Wording | – | Built from log entries; every id the answer names must have a log entry |
 | Budget | – | Sees the plan at G1 | Hard cap per user turn, with a reserve for the reply |
 
@@ -220,11 +242,11 @@ compares the result with the checkpointed state after every node.
 
 | Intent | Examples in the cases | Route |
 |---|---|---|
-| `task` | Every turn 1; "add any relevant ones you missed" | criteria → plan → G1 → retrieve → screen → status → G2 → draft → respond |
-| `criteria` | Case 1 turns 2–3; case 2 turn 2; case 3 turn 2 | criteria → steer → (plan, if re-search is needed) → G1 → re-screen and screen new candidates → G2 → draft → respond |
+| `task` | Every turn 1; "add any relevant ones you missed" | criteria → plan → G1 → retrieve → screen → status → outline → G2 (paper set and outline) → draft → respond |
+| `criteria` | Case 1 turns 2–3; case 2 turn 2; case 3 turn 2 | criteria → steer → (plan, if re-search is needed) → G1 → re-screen and screen new candidates → outline → G2 → draft → respond |
 | `why_not` | Case 1 turn 4; case 2 turn 3 | answer_from_log. If the paper was never seen, search for it and screen it now, and say so; if it qualifies, a one-item G2 → respond |
 | `list_decisions` | Case 1 turn 5; case 3 turn 3 | answer_from_log → respond |
-| `revise_text` | Case 2 turns 4–5 | outline / draft / claim_check on the current set → respond |
+| `revise_text` | Case 2 turns 4–5 | Apply any requested section change as a new outline version (`source: chat`, no gate) → draft / claim_check on the approved set → respond |
 | `other` | Thanks, clarifications | respond |
 
 One message can carry several intents. `intake` orders them, criteria first.
@@ -234,8 +256,8 @@ For example, case 1 turn 2 gives criteria and asks for the updated list.
 
 ## 3. Interfaces and contracts
 
-This section freezes in v1. After that, any change to it goes in its own pull
-request, reviewed by all three of us.
+This section is frozen in v1 (1 Dec 2026). Any change goes in its own pull
+request, reviewed by all three of us, and is logged in §12.
 
 ### 3.1 Channel and recorder changes
 
@@ -262,7 +284,10 @@ These are the only changes to the shared harness:
   `sim_gate_rules_sha256`, `budget_plan`, `langgraph_version`, `freeze_tag`,
   and `effort: "api_default"` (OD7). Existing fields are unchanged.
 - **`reward.json`** keeps its core keys. New metrics go under `extra_metrics`
-  for both agents (§7.2), next to the existing `case_metrics`.
+  for both agents (§7.2), next to the existing `case_metrics`. `reward.json`
+  always holds the chat-only judgment (OD9).
+- **`sensitivity.json`** (our agent's final runs only) holds the re-judgment
+  with chat plus gate messages (OD9, §7.1).
 
 ### 3.2 Shared data models
 
@@ -331,6 +356,16 @@ wins.
 **PaperSetVersion**: `version`, `criteria_version`, `included`, `unsure`,
 `excluded_count`, `approved_by`.
 
+**OutlineVersion** (OD8)
+
+| Field | Type | Notes |
+|---|---|---|
+| `version`, `paper_set_version` | int, int | |
+| `sections` | list of `{section_id: "S1", title, order, papers}` | every included paper is in exactly one section or in `not_discussed` |
+| `not_discussed` | list of paper ids | approved papers deliberately left out of the text |
+| `source` | `agent` / `gate` / `chat` | proposed by the agent, edited at G2, or changed by a chat request |
+| `approved_by` | gate id, or the log seq of the chat message | |
+
 **Claim**
 
 | Field | Type | Notes |
@@ -361,13 +396,17 @@ wins.
 | `gate_id` | `g<kind>-t<turn>-r<round>`, e.g. `gplan-t1-r1` |
 | `kind` | `plan` / `paper_set` |
 | `turn`, `round`, `criteria_version` | |
+| `outline_version` | `paper_set` only: the proposed OutlineVersion shown in the card |
 | `title` | one line saying what is being decided |
 | `text` | the canonical plain-text rendering (rules below) |
-| `items` | a flat, numbered list. Plan: `criterion`, `category` and `query` items. Paper set: `paper` items with group, verdict, criterion, quote, basis, category, status and votes |
+| `items` | a flat, numbered list. Plan: `criterion`, `category` and `query` items. Paper set: `paper` items (group, verdict, criterion, quote, basis, category, status, votes, and `section_id` for included papers) and `section` items for the proposed outline, in order |
 | `coverage` | `paper_set` only (§4.1) |
 | `allowed_actions` | `approve`, `edit` |
-| `edit_ops` | plan: `edit_criterion`, `add_criterion`, `remove_criterion`, `set_scope`, `edit_query`, `add_query`, `remove_query`. Paper set: `move`, `expect_paper`, `set_scope` |
+| `edit_ops` | Plan: `edit_criterion`, `add_criterion`, `remove_criterion`, `set_scope`, `edit_query`, `add_query`, `remove_query`. Paper set: `move`, `expect_paper`, `set_scope`, and the outline ops `add_section`, `rename_section`, `remove_section`, `reorder_sections`, `assign_section` (a paper to a section or to `not_discussed`) |
 | `budget` | `{cap, used, planned}`, plus the split on plan gates |
+
+A removed section's papers go to "Other included studies". A paper moved into
+the set goes there too, unless the same response assigns it a section.
 
 **GateResponse:** `gate_id`, `action`, `edits` (a list of `{op, target,
 value}`), `note` (at most one sentence), `responder` (`sim`, `human` or
@@ -380,9 +419,10 @@ the Streamlit "view as text".
    practice in middle school science classrooms (2020) · K-12 study · C1 ·
    snippet: "Seventh- and eighth-grade science students"`.
 3. A paper-set gate lists these in full: included papers, papers that need the
-   user's call, screener splits, status flags and out-of-scope papers. Excluded
-   papers are grouped by criterion, with counts and the first 5 of each. The
-   full list is in `items`, and in the terminal through `/show excludes`.
+   user's call, screener splits, status flags, out-of-scope papers, and the
+   proposed outline (each section with its paper ids). Excluded papers are
+   grouped by criterion, with counts and the first 5 of each. The full list is
+   in `items`, and in the terminal through `/show excludes`.
 4. At most 60 lines. It ends with the allowed replies.
 5. No ground truth and no metric names.
 
@@ -401,9 +441,13 @@ rendered as [gate_plan.txt](design/samples/gate_plan.txt) and
 - **G1 (plan card):** the criteria editor and query-approval card as
   `st.data_editor` tables (editable text, kind and in-scope columns; add and
   delete rows).
-- **G2 (review queue):** an `st.data_editor` table with an editable verdict
-  column for moves, a text input for an expected paper, and the coverage report
-  in an expander.
+- **G2 (review queue and outline):**
+  - the paper table as an `st.data_editor`, with an editable verdict column for
+    moves and a section column for assigning included papers;
+  - the outline as a second `st.data_editor` (section title and order; add and
+    delete rows);
+  - a text input for an expected paper;
+  - the coverage report in an expander.
 - **On every card:** "view as text" shows `text` in an `st.expander`. Only
   `allowed_actions` and `edit_ops` are offered, and each edit becomes one
   `GateResponse` op. Latency runs from when the card renders to when it is
@@ -413,12 +457,12 @@ rendered as [gate_plan.txt](design/samples/gate_plan.txt) and
 - **One participant session per server process.** The agent can't tell
   StreamlitUser, HumanUser and SimUser apart; only `responder` is recorded.
 
-### 3.5 Simulated-user gate rules (draft; freeze before final runs)
+### 3.5 Simulated-user gate rules (OD4; frozen with the prompts on Dec 9)
 
-These go in `shared/sim_gate_rules.md`, and their sha256 is recorded in
-`config.json`. **No `persona.md` changes**, because the personas are part of the
-frozen cases. Changing the rules after the freeze means rerunning every proposed
-run.
+These go in `shared/sim_gate_rules.md` (owner: Vishwani), and their sha256 is
+recorded in `config.json`. **No `persona.md` changes**, because the personas are
+part of the frozen cases. Changing the rules after the freeze means rerunning
+every proposed run.
 
 - **SG1.** Reply only with the gate's allowed actions and edit ops. The note is
   at most one sentence.
@@ -433,22 +477,34 @@ run.
   persona's scope statement decides it.
 - **SG4 (plan gate, searches part).** Approve. You may remove a search that is
   clearly outside your stated scope. Never add searches.
-- **SG5 (paper-set gate).** Approve, except that you may move a paper (at most
-  3 per gate) when the gate itself shows a reason grounded in your criteria (a
-  status flag, an out-of-scope category) that contradicts the proposed verdict.
-  On a one-item "Add X?" gate, approve if the shown reason meets your criteria.
-  Name an expected paper only if your persona names it; otherwise say none.
+- **SG5 (paper-set gate, papers).** Approve, except that you may move a paper
+  (at most 3 per gate) when the gate itself shows a reason grounded in your
+  criteria (a status flag, an out-of-scope category) that contradicts the
+  proposed verdict. On a one-item "Add X?" gate, approve if the shown reason
+  meets your criteria, and keep the proposed section. Name an expected paper
+  only if your persona names it; otherwise say none.
 - **SG6.** At most 2 rounds per gate; approve in round 2.
 - **SG7.** No meta questions about the tool, database or search methods (as in
   `persona.md`).
 - **SG8.** Gate answers don't advance your script. Your next chat message is
   still the next scripted one.
+- **SG9 (paper-set gate, outline; owner Vishwani).** Approve the proposed
+  outline. Edit it only to:
+  - add or rename a section so that it covers something you have already asked
+    for in the conversation; or
+  - move a paper to another section, or to "not discussed", when the gate's own
+    information about the paper contradicts its current section.
+
+  Never add a section for something your script asks for later. For example,
+  case 2's turn-4 request for a paragraph on what Dietvorst et al. and Logg et
+  al. found must not appear as an outline edit at turn 2. Make no edits for
+  style or order, and at most 2 outline edits per gate.
 
 **Mechanics.** One LLM call returns a schema-valid GateResponse. Code then
-validates it: the ops are allowed, the ids appear in the gate, and SG5 and SG6
-hold. An invalid answer becomes `approve`, logged as `fallback`. The optional
-ablation A1 replaces all of this with "always approve" (§7.6). OD4 covers the
-alternative of rules only.
+validates it: the ops are allowed, the ids and sections appear in the gate, and
+SG5, SG6 and SG9 hold. An invalid answer becomes `approve`, logged as
+`fallback`. The optional ablation A1 replaces all of this with "always approve"
+(§7.6).
 
 ### 3.6 Tool and budget contract
 
@@ -457,9 +513,10 @@ alternative of rules only.
   `TOOL_DEFS`. It gets no access to `cases/`. A unit test fails if
   `harness/agents/proposed/` mentions `cases/`, `case.yaml`, `papers.jsonl` or
   `labels.json`.
-- **One cap for all calls.** Every executed call counts against the
-  per-user-turn cap of 40, whether an LLM or code asked for it (OD2). The
-  harness, not the agent, enforces the cap and raises `BudgetExhausted`.
+- **One cap for all calls (OD2, decided).** Every executed call counts against
+  the per-user-turn cap of 40, whether an LLM or code asked for it. The
+  harness, not the agent, enforces the cap and raises `BudgetExhausted`. The
+  cap is never raised (§4.5).
 - **Budget API.** The agent plans with `budget.remaining()` and
   `budget.reserve`.
 
@@ -475,8 +532,8 @@ mock tool's real output.
 | `retrieval_input.json` | Retrieval (Bhanu) | Approved queries, the budget split, citation-chasing and status settings |
 | `screening_input.json` → `screening_output.json` | Screening (Vishwani) | One batch: an include, two excludes and a title-only `unsure` |
 | `steering_input.json` → `steering_output.json` | Steering (Bhanu) | A narrowing change: re-screen set; kept, dropped and unsure papers; carried decisions; no re-search |
-| `synthesis_input.json` → `claim_check_output.json` | Synthesis (Bhanu), claim checker (Vishwani) | Outline, linked passages, a confusable preprint; one supported and one misattributed claim |
-| `gate_messages.json`, `gate_plan.txt`, `gate_paper_set.txt` | Interface (Wendi), gate rules (Vishwani) | A plan gate and a paper-set gate with full items, coverage and budget; sim and human responses |
+| `synthesis_input.json` → `claim_check_output.json` | Synthesis (Bhanu), claim checker (Vishwani) | An approved outline, linked passages, a confusable preprint; one supported and one misattributed claim |
+| `gate_messages.json`, `gate_plan.txt`, `gate_paper_set.txt` | Interface (Wendi), gate rules (Vishwani) | A plan gate, and a paper-set gate with the proposed outline, full items, coverage and budget; sim and human responses, including an outline edit |
 | `log_excerpt.jsonl` | Log (Bhanu) | Query, decision, gate-response and budget entries |
 
 ---
@@ -614,8 +671,18 @@ must-have is never cut to make room for a stretch item.
 *Row: Misattribution (and claim support).*
 
 **Must-have**
-- **Outline.** Sections with assigned papers. Every approved paper is placed or
-  listed as "not discussed". No gate (OD8).
+- **Outline (OD8).** The agent proposes the outline before G2: sections, their
+  order, and which approved papers go where. It is shown in the same G2 card as
+  the paper set. There, the researcher can:
+  - add, rename, remove or reorder sections;
+  - move a paper to another section, or to "not discussed".
+
+  Approving G2 approves the outline. Every approved paper is placed or listed
+  as "not discussed". Papers moved into the set at G2 go to "Other included
+  studies" unless the researcher assigns them. A chat request that changes the
+  structure (for example, "add a paragraph on X") becomes a new outline version
+  with `source: chat` and doesn't reopen G2. Drafting follows the approved
+  outline.
 - **Draft.** Each section is written only from the seen text of its papers
   (snippets or passages). The output is sentences, each with cited ids and
   evidence references (a passage id, or `snippet`). Code rejects ids outside
@@ -637,6 +704,8 @@ must-have is never cut to make room for a stretch item.
   weren't included.
 
 **Stretch**
+- An LLM pass that places papers added at G2 into the best-fitting section,
+  instead of "Other included studies".
 - Listing removed claims in the appendix.
 - An "Excluded and out of scope" summary by criterion in the report. Until
   then, these lists appear at G2 and on request.
@@ -645,9 +714,9 @@ must-have is never cut to make room for a stretch item.
 *Row: Empty answer at tool limit.*
 
 **Must-have**
-- **Cap.** The harness enforces the cap. It applies per user turn and counts
-  every mock-search call (OD2). A reserve (default 4) is kept for the reply and
-  for a "why not X" in the same turn.
+- **Cap (OD2, decided).** The harness enforces the cap. It applies per user
+  turn and counts every mock-search call. A reserve (default 4) is kept for the
+  reply and for a "why not X" in the same turn.
 - **Plan.** The plan gate shows the split between search, chase, status, full
   records and reserve.
 - **When the reserve is reached,** expansion stops and the graph goes to G2 or
@@ -658,21 +727,23 @@ must-have is never cut to make room for a stretch item.
   fails, a code template renders the current state instead: the included set,
   papers needing a call, unchecked items and what's left. A unit test feeds an
   empty LLM reply and expects a non-empty message.
-- **Fit measurement for OD2: the first Phase 1 task** (Bhanu, target Nov 27).
+- **Fit measurement: the first Phase 1 task** (Bhanu, target Dec 3).
   - **How:** run retrieval, chasing, status and resolve:
-    - with Gemini on the three dev cases;
+    - with Gemini on the dev case;
     - with the `fake` provider on the three test-case corpora. The fake planner
       builds 10 queries from the initial prompt's words, and the fake screener
       includes a seeded 15% of candidates. This counts tool calls only and
       inspects no model output, so it respects §7.4.
   - **Output:** calls per node per user turn, with the worst case per case,
     added to this section.
-  - **Rule:** if any turn needs more than 36 calls (40 minus the reserve),
-    shrink the split first: fewer seeds, and more status checks left to the
-    sweep. Then measure again. Raising the cap for both agents means rerunning
-    all 15 baselines (≈ $14), which the $55 budget can't cover. So the realistic
-    fallback is a smaller split, with more `sweep_only` and `unchecked`
-    statuses shown honestly.
+  - **Rule (OD2).** If a turn needs more than 36 calls (40 minus the reserve),
+    shrink the split: fewer seeds, and more status checks left to the sweep.
+    Then measure again.
+  - **Revisit before the final runs** if dev runs show the cap badly hurts our
+    agent. The only allowed fix is rebalancing the budget split. Raising the cap
+    is not allowed: it would mean rerunning all 15 baselines (≈ $26, cases 1–2
+    on Opus), which is out of budget. Remaining shortfalls show up honestly as
+    `sweep_only` and `unchecked` statuses.
 
 **Stretch**
 - Re-planning the split when the user edits queries at G1. Until then, the
@@ -707,11 +778,14 @@ must-have is never cut to make room for a stretch item.
 |---|---|---|---|
 | Chat view | Messages, a feed of tool calls, turn counter, budget meter | Type, `/done` | 1 |
 | Plan card (G1): criteria editor and query approval | Criteria with field and kind, categories with scope toggles, queries with facet and purpose, budget plan | Edit, add, remove, approve | 1 |
-| Review queue (G2) | Papers grouped as included, needs your call, status flags, outside scope, and excluded by criterion. Each row: verdict, criterion, quote with a basis badge, status badge, category, votes. Coverage panel | Move a paper, name an expected paper, set a category's scope, approve | 1 |
+| Review queue and outline (G2) | Papers grouped as included, needs your call, status flags, outside scope, and excluded by criterion. Each row: verdict, criterion, quote with a basis badge, status badge, category, votes, section. The proposed outline: sections in order, each with its papers. Coverage panel | Move a paper, name an expected paper, set a category's scope; add, rename, remove or reorder sections; move papers between sections or to "not discussed"; approve | 1 |
 | Trace panel | For a paper: every decision across versions, with log entries. For a claim: its evidence and check | Read | 2 |
 | Criteria-change diff | vN vs vN+1: the criteria diff; kept, dropped and added papers with reasons | Read, approve | 2 |
 | Scope labels | Category chips on every paper, in chat tables and the queue | – | 2 |
 | Exports | Report (Markdown), screening record (CSV), log (JSONL), counts | Download | 2 |
+
+**Stack (OD12, decided).** Streamlit now. A full web app (backend plus
+frontend) is a Phase 4 bonus, built only if the functionality is complete.
 
 **How human mode stays equivalent to sim mode**
 
@@ -739,21 +813,21 @@ as numbered menus.
 ## 6. Models and providers
 
 **Provider setting.** In `config/models.yaml`, which stays the only place model
-names appear:
+names appear in code:
 ```yaml
 provider: anthropic              # anthropic | gemini | ollama | fake; final runs: anthropic only
-agent_model: claude-sonnet-5-5   # baseline and proposed agent, same model
+agent_model: claude-sonnet-5-5   # proposed agent (all cases); case 3 baseline (OD1)
 sim_user_model: claude-sonnet-5-5
 judge_model: claude-sonnet-5-5
 temperature: 1.0                 # recorded; not sent (the API rejects sampling params)
 dev_models:                      # used only when provider != anthropic (OD21)
-  gemini: {agent_model: "<team picks>", sim_user_model: "<team picks>", judge_model: "<team picks>"}
-  ollama: {agent_model: "<team picks>", base_url: "http://host.docker.internal:11434"}
+  gemini: {agent_model: gemini-3.8-flash, judge_model: gemini-3.8-flash, sim_user_model: gemini-3.1-flash-lite}
+  ollama: {agent_model: "<local model>", base_url: "http://host.docker.internal:11434"}
 prices_usd_per_mtok:
   claude-sonnet-5-5: {input: 2.00, output: 10.00, cache_write_5m: 2.50, cache_read: 0.10}
 ```
 
-**Effort (OD7, proposed).** Every node uses the same setting as the baseline.
+**Effort (OD7, decided).** Every node uses the same setting as the baseline.
 No effort parameter is sent, so every call runs at the API default (`high` on
 Sonnet 5.5). `config.json` records `effort: "api_default"`.
 
@@ -773,29 +847,33 @@ Sonnet 5.5). `config.json` records `effort: "api_default"`.
 
 | Tier | Provider | Cases | Purpose | Cost |
 |---|---|---|---|---|
-| 0 | `fake` | `_toy`, dev cases, test-case budget dry runs | Plumbing, contracts, UI, the OD2 fit measurement; every pull request's smoke check | $0 |
-| 1 | `gemini` (free tier); `ollama` locally if rate limits bite | Dev cases | **All development in Phases 1–2**, in both modes: prompts, budget split, the UI pilot. Gemini also serves as a dev-only judge (its numbers aren't compared with Claude's) | $0 |
-| 2 | `anthropic` (Sonnet 5.5) | **Dev cases only** | **4–5 calibration runs**, all on Claude (agent, sim user, judge via Batch): check the prompts on the final model and measure the real cost per run | ≈ $7 |
-| 3 | freeze | – | Tag `freeze-v1`; hashes of prompts, gate rules and config recorded | – |
+| 0 | `fake` | `_toy`, the dev case, test-case budget dry runs | Plumbing, contracts, UI, the OD2 fit measurement; every pull request's smoke check | $0 |
+| 1 | `gemini` (gemini-3.8-flash for the agent and dev judge, gemini-3.1-flash-lite for the sim user); `ollama` locally as a fallback | The dev case | **All development in Phases 1–2**, in both modes: prompts, budget split, the UI pilot. The dev judge's numbers aren't compared with Claude's | Gemini credits, within the $40 Gemini spending cap (OD22) |
+| 2 | `anthropic` (Sonnet 5.5) | **The dev case only** | **4–5 calibration runs**, after the $40 Claude top-up, all on Claude (agent, sim user, judge via Batch): check the prompts on the final model and measure the real cost per run | ≈ $7 |
+| 3 | freeze (Dec 9) | – | Tag `freeze-v1`; hashes of prompts, gate rules and config recorded | – |
 | 4 | `anthropic` | Test cases | Final runs (and optional ablations) | §9 |
 
-**Final runs** are entirely on Claude, with the same `agent_model`, sim user,
-judge and effort as the baseline. `run.py` refuses to write into
+**Final runs** are entirely on Claude. The agent model is Sonnet 5.5, and the
+sim user, judge and effort are the same as the baseline's. The case 1 and 2
+baselines ran on Opus 5.5 (OD1, below). `run.py` refuses to write into
 `runs/<case>/proposed/` unless `provider` is `anthropic` and the freeze
 manifest matches.
 
-**Open decision OD1: rerun the case 1 and 2 baselines on Sonnet 5.5?** Their
-final baselines used Opus 5.5. Case 3, and everything after commit `716d20e`,
-uses Sonnet.
-- **A (recommended):** 5 Sonnet runs each (≈ $10 with Batch scoring). The
-  comparison is then all-Sonnet, and the Opus runs stay as a reference column in
-  DOC.md.
-- **B:** run the proposed agent on Opus for cases 1 and 2. This costs about 2×
-  per run, and prompts calibrated on Sonnet would run untested on Opus. It
-  doesn't fit the budget.
-- **C (fallback if credits run short):** no reruns. Compare against the Opus
-  baselines and say clearly that the comparison favours the baseline, which ran
-  on a stronger model. Saves ≈ $10.
+**OD1, decided 23 Nov 2026: no baseline reruns.** The professor approved
+running our agent on Sonnet 5.5 in every case, while the case 1 and 2
+baselines stay on their stored Opus 5.5 runs.
+
+| Case | Baseline agent | Our agent | Comparison |
+|---|---|---|---|
+| 1, 2 | Opus 5.5 (stored final runs) | Sonnet 5.5 | Against a stronger model, so conservative for us; reported with this caveat every time |
+| 3 | Sonnet 5.5 | Sonnet 5.5 | Like-for-like |
+
+User-study sessions run both systems on Sonnet 5.5 (OD23, §8).
+
+Two existing documents predate this decision and should record the approved
+exception (not changed in this document): the "same agent model" rule in
+`CLAUDE.md`, and section 7 of the case 1 and 2 DOC.md files, which say to run
+on Opus or rerun the baselines.
 
 ---
 
@@ -805,13 +883,35 @@ uses Sonnet.
 
 - 5 sim runs per case for the proposed agent, from the frozen tag, against the
   baseline's 5. All runs are reported; there is no reselection.
-- No proposed-agent pilots on the test cases. Development uses dev cases only
-  (§7.4).
+- No proposed-agent pilots on the test cases. Development uses the dev case
+  only (§7.4).
+- **Model caveat (OD1).** Cases 1 and 2 compare our Sonnet 5.5 agent against
+  the stored Opus 5.5 baselines, a stronger model, so they are conservative for
+  us. Case 3 is like-for-like on Sonnet 5.5. Every case 1–2 result (table,
+  figure or sentence) carries this caveat. The judge is Sonnet 5.5 for every
+  run, so in cases 1–2 judge self-preference could work in our favour; §7.7
+  checks agreement separately for each agent.
+- **User-study baselines differ from the automated ones (OD23).** In the user
+  study the baseline runs on Sonnet 5.5, while the automated case 1–2
+  baselines used Opus 5.5. This was chosen for cost and approved by the
+  professor, and it goes in the report's limitations.
 - **Scoring.** Every paid run starts with `--no-score` and is scored afterwards
   in one Message Batches job (50% off; asynchronous, so results can take up to
   24 hours). This needs a new `harness.metrics.score --batch` option. The
   judge's re-asks (pair claims outside the sample, invalid misattribution
   labels) go out as a second batch.
+- **Main judgment: chat messages only (OD9).** For both agents, the judge reads
+  only the chat messages. Gate traffic is never part of the primary score, so
+  the final report must carry everything that is scored (F5).
+- **Sensitivity check (OD9; Vishwani).** For our agent's 15 final runs, the
+  judge runs a second time with the chat plus the gate messages. Each gate's
+  `text` and the user's answer are inserted where they happened.
+  - What is re-judged: every judgment that reads the conversation (paper roles,
+    status and scope flags, the exclusion probes). The claim sample still comes
+    from chat messages, so `claim_support_rate` is the same in both.
+  - The results go to `sensitivity.json`. Both results are reported; **the
+    chat-only score is the primary result.**
+  - Cost: ≈ $2–3 through the Batch API (§9).
 - **Re-scoring.** When only the scoring code changes, re-score with
   `harness.metrics.replay`, which reuses the stored judge answers for free.
   Re-scoring that needs new judge answers goes through the Batch API.
@@ -826,8 +926,8 @@ metrics are 0.
 |---|---|---|
 | `gate_count` | Gate requests per run | Both (0 for baseline) |
 | `gate_rounds` | Gate answers given, including second rounds; this is the "gate interactions" target (≤ ~8) | Both |
-| `gate_edits` | Gate responses that changed something | Both |
-| `gate_items_shown` | Papers, queries and criteria shown across gates (reading load) | Both |
+| `gate_edits` | Gate responses that changed something, outline edits included | Both |
+| `gate_items_shown` | Papers, queries, criteria and outline sections shown across gates (reading load) | Both |
 | `gate_time_s` | Time spent waiting for gate answers | Human mode |
 | `interventions` | `gate_edits` plus user messages the judge labels as corrections. Scripted messages don't count | Both |
 | `cost_usd` | Agent + sim user + judge, from usage × `prices_usd_per_mtok` | Both |
@@ -848,7 +948,7 @@ We report all of these, including any the baseline wins:
 - `recall_gold` and `precision_set` (stricter screening can cost recall);
 - `report_preference` (gates and checks can make prose thinner);
 - `wall_time_s`, and the time to the first full answer;
-- `cost_usd`;
+- `cost_usd` (cross-model in cases 1–2, so only case 3 compares like-for-like);
 - user effort: `user_turns` + `gate_rounds` + `gate_items_shown`.
 
 ### 7.4 Development and test cases
@@ -856,31 +956,34 @@ We report all of these, including any the baseline wins:
 - **Test cases:** cases 1–3. Before the freeze they run only on the `fake`
   provider, to check plumbing and to measure the budget fit (§4.5). Nobody
   inspects LLM outputs on them.
-- **Dev cases (OD11; Vishwani):** three new cases, one per task type, built
-  with the same `corpus_tools` and labelling standard (about 150 papers each is
-  enough). Each has its own seeded constructs: a hidden paper, a confusable
-  pair, traps, an adjacent cluster and a criteria change. Candidate topics come
-  from the rejected lists:
-  - systematic review: school meal nudges (Metcalfe 2020; real Wansink
-    retractions), or hydroxychloroquine RCTs;
-  - related work: growth-mindset interventions (Yeager & Dweck 2020);
-  - field map: ICT for loneliness in older adults (Thangavel 2022).
-
-  Plus `_toy` for tests.
+- **Dev case (OD11; Vishwani):** start with one, school meal nudges
+  (systematic review; Metcalfe 2020; real Wansink retractions). It is built
+  with the same `corpus_tools` and labelling standard (about 150 papers is
+  enough).
+  - Because it is the only dev case at first, it carries every seeded
+    construct: a hidden paper, a confusable pair, traps, an adjacent cluster,
+    a scripted criteria change, a drop question and a drafting request.
+  - Growth-mindset interventions (related work; Yeager & Dweck 2020) is added
+    as a second dev case only if time allows.
+  - `_toy` stays for tests.
 
 ### 7.5 Fairness rules
 
-- **F1.** Same agent model, provider and effort setting: neither agent sends
-  effort or sampling parameters (OD7).
+- **F1.** Same provider and effort setting: neither agent sends effort or
+  sampling parameters (OD7). Case 3 uses the same agent model for both. In
+  cases 1–2 our Sonnet 5.5 agent faces the Opus 5.5 baselines, an approved
+  exception (OD1), and the caveat is reported.
 - **F2.** Same tools, ranking and corpus, reached only through `BudgetedTools`.
   No reading `cases/` (unit test, §3.6).
 - **F3.** Same cap: 40 mock-search calls per user turn, counting code calls
-  (OD2), and 6 user turns. Gate burden is reported, not hidden (OD3).
-- **F4.** Same channel, persona, script and first message. Gate rule SG2 keeps
-  the information schedule identical.
-- **F5.** Same judge, metric code, replay and Batch scoring. The judge scores
-  only chat messages for both agents, never gate traffic (OD9), so the final
-  report must carry everything that is scored.
+  (OD2), and 6 user turns. Gate answers aren't user turns, and gate burden is
+  reported (OD3).
+- **F4.** Same channel, persona, script and first message. Gate rules SG2 and
+  SG9 keep the information schedule identical.
+- **F5.** Same judge, metric code, replay and Batch scoring. The primary
+  judgment reads only chat messages for both agents (OD9), so the final report
+  must carry everything that is scored. The chat-plus-gates sensitivity check
+  is reported alongside, never instead.
 - **F6.** No case-specific logic. CI greps prompts and code for test-case terms
   (ivermectin, COVID, algorithm aversion, Dietvorst, Logg, Dawes, Meehl,
   dementia, PARO, social robot, and the paper ids from all three
@@ -889,8 +992,8 @@ We report all of these, including any the baseline wins:
   not derived from the judge prompt.
 - **F8.** The baseline prompt and loop stay frozen. The empty-reply failure is
   reported as it is, with results also shown without the affected runs (OD10).
-- **F9.** Gate rules and prompts are frozen and hashed before the final runs.
-  Any change means rerunning every proposed run.
+- **F9.** Gate rules and prompts are frozen and hashed at the freeze (Dec 9).
+  Any change after that means rerunning every proposed run.
 - **F10.** Every paid batch is agreed with the team first, with its command and
   cost estimate (`CONTRIBUTING.md`).
 
@@ -923,18 +1026,27 @@ as a limitation.
    - 30 paper roles per agent.
 3. **Compare.** Compute Cohen's κ between the judge and the reconciled human
    labels, per label type. Target κ ≥ 0.6, with agreement for the two agents no
-   more than 0.1 apart. The judge is the same model as the agent, so this also
-   checks for self-preference.
+   more than 0.1 apart. The judge is Sonnet 5.5: the same model as our agent
+   and the case 3 baseline, but not the case 1–2 baselines. So this also checks
+   for self-preference in our favour.
 4. **If a target fails,** fix the judge rubric and re-score every run of both
-   agents through the Batch API (≈ $0.15 per run). This is what the reserve in
-   §9 is for.
+   agents through the Batch API (≈ $0.15 per run). The reserve in §9 covers
+   this.
 
 ### 7.8 Reporting
 
 - **Per case:** baseline vs. proposed (mean and min–max), flag counts out of 5,
-  cost, and burden.
-- **Also:** case-level metrics, the user study, any ablations that ran, and
-  limitations.
+  cost, and burden. Every case 1–2 table names both agent models in its caption
+  (Opus 5.5 baseline, Sonnet 5.5 ours) and states the caveat from §7.1.
+- **Sensitivity:** our agent's chat-only results (primary) next to the
+  chat-plus-gates results (OD9).
+- **Limitations,** stated in the report:
+  - the case 1–2 model mismatch (OD1);
+  - the user-study baselines on Sonnet versus the automated ones on Opus
+    (OD23);
+  - a single dev case (OD11);
+  - no ablations unless extra credits appear.
+- **Also:** case-level metrics, the user study and any ablations that ran.
 - **Statistics:** with 5 runs per arm we describe rather than test. Bootstrap
   intervals are an aid only.
 
@@ -942,11 +1054,18 @@ as a limitation.
 
 ## 8. User-study plan (Wendi)
 
-- **Participants (OD14).** Graduate students who have written a literature
-  review. Team members and the three case testers are excluded.
-  - **Minimum, within the $55 budget:** 3 participants (P1–P3 below), so each
-    system × case cell gets one session.
-  - **With extra credits:** 6 participants (P1–P6), 2 sessions per cell.
+- **Participants (OD14, decided).** Graduate students who have written a
+  literature review. Team members and the three case testers are excluded.
+  - **Minimum:** 3 participants (P1–P3 below), so each system × case cell gets
+    one session.
+  - **If credits allow:** 5–6 participants (P1–P5 or P1–P6). With 6, each cell
+    gets 2 sessions; with 5, two cells get one.
+  - **Recruiting starts this week** (week of 1 Dec). Sessions run in Phase 3,
+    Dec 9–12.
+- **Models (OD23, decided).** Both systems run on Sonnet 5.5, so the user study
+  is like-for-like in every case. The automated case 1–2 baselines used Opus
+  5.5. The difference was chosen for cost, approved by the professor, and goes
+  in the report's limitations.
 - **Design.** Within-subjects: each participant does one session with each
   system, on two different cases. The system order alternates.
 
@@ -960,12 +1079,12 @@ as a limitation.
 | P6 | Proposed · case 1 | Baseline · case 3 |
 
 - **Interface pilot.** One non-team person runs one session with each system on
-  the Gemini provider ($0). It tests the Streamlit interface, not the agent,
-  and is not analysed.
+  the Gemini provider (Gemini credits). It tests the Streamlit interface, not
+  the agent, and is not analysed.
 - **Session.** About 20 minutes on the task, using the case's `protocol.md`
   briefing unchanged. Both systems run in the same Streamlit chat view (OD13).
-  The proposed system gets a 2-minute gate tutorial; the baseline gets a matched
-  2-minute tour of the chat view.
+  The proposed system gets a 2-minute gate tutorial, covering the outline in
+  G2; the baseline gets a matched 2-minute tour of the chat view.
 - **Cost control.** Sessions run with `--no-score`. They are scored afterwards
   through the Batch API, if credits remain.
 - **After each session.** The shared survey (Raw NASA-TLX on 5 scales, plus
@@ -986,8 +1105,7 @@ as a limitation.
   participant. Two of us code the interviews independently for themes
   (control, transparency, trust, effort) and then reconcile.
 - **Timing.** About 75 minutes per participant. A consent form is used, and no
-  personal data goes into the run folders. Book participants during Phase 2;
-  Phase 3 is only 4 days long.
+  personal data goes into the run folders.
 
 ---
 
@@ -1002,12 +1120,13 @@ sim run**.
 - Judge: $0.21–0.34.
 - Sim user: $0.02–0.04.
 
-The case 1 and 2 baselines on Sonnet are estimated at ≈ $1.35 and ≈ $0.65 per
-run with Batch scoring.
+The case 1 and 2 baselines are the stored Opus 5.5 runs, measured at $3.01 and
+$1.62 per run. There are no reruns (OD1).
 
 **Proposed agent, per sim run.** Estimated at case 1 size (≈ 200 candidates,
 ≈ 35 included), with every call at the API default effort (OD7). Replace these
-with measured numbers after the tier-2 calibration runs.
+with measured numbers after the tier-2 calibration runs. Proposing the outline
+before G2 moves the outline call earlier but adds none.
 
 | Step | Calls | Input / output tokens | ≈ $ |
 |---|---|---|---|
@@ -1025,11 +1144,15 @@ with measured numbers after the tier-2 calibration runs.
 | Judge, via the Batch API | | | ≈ 0.15 |
 | **Per sim run** | | | **≈ 1.8** (case 2 ≈ 1.3; case 3 with steering ≈ 2.0) |
 
-**Against the 2× cost target:** case 1 is ≈ 1.3× its baseline, case 2 ≈ 2.0×
-and case 3 ≈ 2.4×. The target is therefore at risk for cases 2 and 3. The
-default effort level makes output tokens the biggest uncertainty. The
+**Against the 2× cost target** (both sides at Batch scoring prices):
+- **Cases 1 and 2:** ≈ 0.6× and ≈ 0.9× the Opus baselines. This mostly reflects
+  Sonnet's lower price, not efficiency, so these cases don't test the target.
+- **Case 3** (like-for-like on Sonnet): ≈ 2.4×. The target is at risk there.
+
+The default effort level makes output tokens the biggest uncertainty. The
 calibration runs will show the real figures; if needed, the levers are fewer
-resolve calls and smaller re-screen sets. If the target is missed, we report it.
+resolve calls and smaller re-screen sets. A missed target is reported and
+explained (OD18).
 
 **How batching, caching and replay keep the cost down**
 - **Bounded contexts.** Each node sends a bounded context rather than a growing
@@ -1042,140 +1165,170 @@ resolve calls and smaller re-screen sets. If the target is missed, we report it.
 - **Batched inputs.** 25 candidates per screener call and 10 claims per checker
   call, so instructions are paid once per batch.
 - **Adaptive sampling** saves ≈ $0.3 per run against full triple screening.
-- **Message Batches API** for all scoring and any re-scoring that needs the
-  judge, for both agents: ≈ −$0.15 per run (OD15). It is not used in human mode
-  or for the agent itself (it adds latency).
+- **Message Batches API** for all scoring, the sensitivity check, and any
+  re-scoring that needs the judge, for both agents: ≈ −$0.15 per run (OD15).
+  It is not used in human mode or for the agent itself (it adds latency).
 - **Replay** (`harness.metrics.replay`) re-scores stored runs for free whenever
   only the scoring code changes.
-- **Free development.** Development runs on Gemini's free tier and the `fake`
-  provider (with record/replay). Claude is used only for the 4–5 calibration
-  runs before the freeze.
+- **Development off the Claude budget.** Development runs on Gemini (separate
+  credits) and the `fake` provider (with record/replay). Claude is used only
+  for the 4–5 calibration runs before the freeze.
 
-### Project budget: $55 of remaining credits (OD22, assumed; to confirm)
+### Project budget (OD22, decided)
 
-**Required**
+- **Claude: $55 in total.** $15 is available now, and a $40 top-up arrives
+  before the calibration runs. Until the top-up, the only Claude spending is
+  the judge additions for stored runs (≈ $2) and any agreed checks.
+- **Gemini: a separate $75 in Gemini credits, with a $40 spending cap.** It
+  covers tier-1 development and the interface pilot. The cost dashboard
+  (Vishwani) tracks spending against both budgets.
+
+**Claude, required**
 
 | Item | Runs | ≈ $ |
 |---|---|---|
-| Calibration on dev cases (Claude, Batch scoring) | 4–5 | 7.0 |
-| Case 1 and 2 baselines on Sonnet (OD1 option A) | 10 | 10.0 |
+| Calibration on the dev case (after the top-up; Batch scoring) | 4–5 | 7.0 |
 | Final proposed runs (5 per case) | 15 | 25.5 |
 | Judge additions for stored runs (new fields, report preference), via Batch | – | 2.0 |
-| **Required subtotal** | | **44.5** |
+| Sensitivity check: chat-plus-gates re-judge of our final runs (OD9), via Batch | 15 | 2.5 (2–3) |
+| **Required subtotal** | | **37.0** |
 
-**Within the $55**
+**Claude, user study and reserve**
 
 | Item | ≈ $ |
 |---|---|
-| User study, minimum: 3 participants, 6 sessions (≈ $1.15 each: no sim user, Batch scoring afterwards) | 7.0 |
-| Reserve: one repeated run, or one Batch re-score after judge validation | 3.5 |
+| User study, minimum: 3 participants, 6 sessions (≈ $1.15 each: both systems on Sonnet 5.5, no sim user, Batch scoring afterwards) | 7.0 |
+| Reserve. It also pays for participants 4–6 if credits allow (≈ $2.3 each): with 5–6 participants, ≈ $4–6.5 stays in reserve | 11.0 |
 | **Total** | **55.0** |
 
-**Optional, extra credits only**
+**Optional, extra credits only.** Any reserve still unused after the user study
+goes to A1 first.
 
 | Item | ≈ $ |
 |---|---|
-| User study, full: participants P4–P6 (6 more sessions) | +7 |
 | Ablation A1, one run per case | 5 |
 | Ablations A2–A5, one run each | 6 |
 | All ablations at 3 runs each | 34 |
 | `replay_overlap`: one `--resample` replay per case | 5 |
 
 **If calibration shows higher costs,** cut in this order:
-1. Spend the reserve.
-2. Use 4 calibration runs instead of 5.
-3. Take OD1 option C (≈ −$10), with its caveat.
+1. Keep the user study at the 3-participant minimum.
+2. Spend the rest of the reserve.
+3. Use 4 calibration runs instead of 5.
 
-The minimum user study is protected; ablations are already out.
+Ablations are already out.
 
 ---
 
 ## 10. Phases, ownership and branches
 
-| Phase | Due (proposed, OD20) | Bhanu | Vishwani | Wendi | Done when |
+| Phase | Due (OD20, decided) | Bhanu | Vishwani | Wendi | Done when |
 |---|---|---|---|---|---|
-| **0 (all)** | Nov 25 | Contracts and channel | Samples and gate rules | Gate wireframes | This doc is frozen as v1, and the shared models are merged to main |
-| **1** | Dec 2 | **First task: measure the 40-call cap fit (OD2, §4.5; target Nov 27).** Then orchestration, the log, budget handling, retrieval (logged queries, citation chasing, status checks, coverage report) | Screening (3 screeners, batching, combining in code, adaptive sampling), the sim-user gate rules, new metrics, Batch scoring, dev cases | Streamlit interface skeleton (chat view, plan card with criteria editor and query approval, review queue) on the same channel | Our system runs end to end in sim mode on a dev case, up to the approved paper set (Gemini) |
-| **2** | Dec 7 | Outline then draft; steering (criteria versions, partial re-screen, re-search). Freeze by Dec 7 | Claim checker, judge validation, cost dashboard; tier-2 calibration runs | Trace panel, criteria-change diff view, scope labels, exports; interface pilot (Gemini); book participants | A full review works in both modes on a dev case |
-| **3** | Dec 11 | Baseline reruns if decided (OD1; they can start as soon as OD1 is settled), bug fixes, ablations if credits allow | Main comparison (5 runs per case) and analysis | User testing and interview analysis | Comparison tables, user-study results and honest limitations exist |
-| **4** | Final due date (to confirm) | Open-source polish; optional live search mode | Report | Website | – |
+| **0 (all)** | Dec 2 | Contracts and channel | Samples and gate rules | Gate wireframes; start recruiting participants (OD14) | This doc is frozen as v1 (done 1 Dec), and the shared models are merged to main |
+| **1** | Dec 6 | **First task: measure the 40-call cap fit (OD2, §4.5; target Dec 3).** Then orchestration, the log, budget handling, retrieval (logged queries, citation chasing, status checks, coverage report) | Screening (3 screeners, batching, combining in code, adaptive sampling), the sim-user gate rules (SG1–SG9), new metrics, Batch scoring, the school-meal-nudges dev case | Streamlit interface skeleton (chat view, plan card with criteria editor and query approval, review queue with the outline) on the same channel | Our system runs end to end in sim mode on the dev case, up to the approved paper set and outline (Gemini) |
+| **2** | Dec 9 (freeze) | Draft from the approved outline; steering (criteria versions, partial re-screen, re-search) | Claim checker, judge validation, sensitivity check (OD9), cost dashboard; tier-2 calibration runs after the top-up | Trace panel, criteria-change diff view, scope labels, exports; interface pilot (Gemini) | A full review works in both modes on the dev case; `freeze-v1` is tagged |
+| **3** | Dec 9–12 | Bug fixes; ablations if credits allow | Final runs (5 per case), scoring and the sensitivity re-judge via Batch, and analysis | User-study sessions and interview analysis | Comparison tables, user-study results and honest limitations exist |
+| **4** | Slide deck Dec 14; report and website Dec 18 | Open-source polish; optional live search mode | Report | Website; a full web app (backend plus frontend) as a bonus only if functionality is complete (OD12) | Slide deck (all, Dec 14); report and website (Dec 18) |
 
 **Phase 0 deliverables**
-- This doc, frozen as v1.
-- `harness/contracts/`: the models and JSON Schemas.
-- Sample files in `design/samples/` (done in this draft; updated if the
-  contracts change).
+- This doc, frozen as v1 (done 1 Dec).
+- `harness/contracts/`: the models (including OutlineVersion) and JSON Schemas.
+- Sample files in `design/samples/` (done; the paper-set gate samples include
+  the outline).
 - Channel and recorder changes (`answer_gate`, `bind_user`, gate events, a
   shared run function), with the baseline-unchanged check.
 - The `provider` setting, the LLM client interface and the `fake` client.
 - A proposed-agent skeleton with placeholder nodes. `--agent proposed` with
   `provider: fake` must run end to end on `_toy` with no API key.
-- `shared/sim_gate_rules.md`, as a draft.
+- `shared/sim_gate_rules.md`, as a draft of SG1–SG9.
 - Gate card wireframes.
+- Recruiting started.
 
 **Branches**
 - **Naming.** Short-lived, one person per branch, named per `CONTRIBUTING.md`
   as `<type>/<scope>-<desc>`: for example `feat/agents-screening`,
   `feat/ui-review-queue`, `data/dev1-corpus`. Add the scopes `contracts`,
-  `llm`, `ui` and `dev1`–`dev3` to `CONTRIBUTING.md`.
+  `llm`, `ui` and `dev1` to `CONTRIBUTING.md` (and `dev2` if the second dev
+  case is added).
 - **Merging.** Merge to main by pull request every 2–3 days, with one reviewer.
 - **Main always runs end to end with placeholder modules.** Before merging,
   every pull request must pass the unit tests and the fake `_toy` run ($0).
-- **Interface changes go in their own pull request, reviewed by all three.**
-  This covers `harness/contracts/`, `channel.py`, recorder events, the gate
-  format, `config.json` and `reward.json` fields, the gate rules and the
-  sample files.
+- **Interface changes go in their own pull request, reviewed by all three,**
+  and are logged in §12. This covers `harness/contracts/`, `channel.py`,
+  recorder events, the gate format, `config.json` and `reward.json` fields, the
+  gate rules and the sample files.
 - **Final runs** come only from the `freeze-v1` tag.
 
 ---
 
-## 11. Open decisions and risks
+## 11. Decisions and risks
 
-### Open decisions
+### Decisions
 
-**Status:** *Proposed* means a position to confirm at the team review. *Open*
-means the recommendation still needs discussion.
+**Status:** *Decided* means the team settled it, with the date. *Decided (owner
+default)* means the team adopted the owner's current recommendation; the owner
+may adjust it until Dec 2 through the decision log (§12).
 
-| ID | Question | Status | Recommendation or proposal | Owner | Needed by |
-|---|---|---|---|---|---|
-| OD1 | Rerun the case 1 and 2 baselines on Sonnet 5.5? | Open | A: yes, 5 each (≈ $10). C (no reruns, with a caveat) if credits run short | Bhanu | Phase 1 (reruns can start early) |
-| OD2 | Do code-initiated tool calls count against the 40-per-turn cap? | Open | Yes. Measured as the first Phase 1 task. The fallback is a smaller split, not a higher cap (§4.5) | All | Phase 0; confirmed by Nov 27 |
-| OD3 | Do gate answers count as user turns? | Open | No; report gate burden instead | All | Phase 0 |
-| OD4 | Sim gate answering: LLM plus frozen rules, or rules only? | Open | LLM plus rules (§3.5) | Vishwani | Freeze |
-| OD5 | How do the three screeners differ? | Open | Role prompts (strict, recall-oriented, reordered strict) | Vishwani | Phase 1 |
-| OD6 | Adaptive sampling rule | Open | §4.2: B and C on A's includes and unsures plus 20% of A's excludes, escalating on disagreement | Vishwani | Phase 1 |
-| OD7 | Effort setting | Proposed | The same as the baseline everywhere: no effort parameter, so the API default | All | Phase 0 |
-| OD8 | Gate on the outline? | Open | No; the outline is shown with the draft | Bhanu | Phase 2 |
-| OD9 | Does the judge read gate traffic? | Open | No; chat messages only, for both agents | Vishwani | Phase 0 |
-| OD10 | Fix the baseline's empty forced answer? | Open | No; report results with and without the affected runs | All | Phase 3 |
-| OD11 | Dev case topics | Open | School meal nudges, growth mindset, ICT for loneliness (§7.4) | Vishwani | Phase 1 |
-| OD12 | Interface stack | Proposed | Streamlit (§3.4); the terminal stays as a fallback | Wendi | Phase 1 |
-| OD13 | Does the baseline use the same Streamlit chat view in the user study? | Open | Yes | Wendi | Phase 3 |
-| OD14 | User-study size | Proposed | 3 participants within $55; 6 with extra credits (§8) | Wendi | Phase 2 (booking) |
-| OD15 | Message Batches API | Proposed | For all scoring and judge re-scoring, both agents; replay when only scoring code changes | Vishwani | Phase 1 |
-| OD16 | Survey changes | Open | Require answers (explicit skip allowed); comparative question in an addendum | Wendi | Phase 3 |
-| OD17 | Ablations | Proposed | Optional, extra credits only; A1 first, one run per case | Bhanu | Phase 3 |
-| OD18 | Success targets | Proposed | The table in §1, including gate interactions ≤ ~8 and `post_change_recall` ≥ the baseline's | All | Phase 0 |
-| OD19 | The case 3 human run | Proposed | Commit it where it is, with a note file labelling it the case 3 **video recording run** (README's test video). It is neither a pilot nor study data | Wendi | Phase 0 |
-| OD20 | Phase dates | Proposed | Phase 0 Nov 25, Phase 1 Dec 2, Phase 2 Dec 7, Phase 3 Dec 11, Phase 4 the final due date (to confirm) | All | Phase 0 |
-| OD21 | Dev-tier models (which Gemini model, and Ollama as fallback) | Open | A Gemini model on the free tier; names go only in `models.yaml` | Bhanu | Phase 1 |
-| OD22 | Total spending | Proposed | $55 of remaining credits (assumed; to confirm). Every paid batch is agreed first | All | Phase 0 |
+| ID | Question | Decision | Status | Owner |
+|---|---|---|---|---|
+| OD1 | Rerun the case 1 and 2 baselines on Sonnet 5.5? | No reruns. Our agent runs on Sonnet 5.5 in every case; the case 1–2 baselines stay on Opus 5.5 (approved by the professor). Cases 1–2 are conservative for us, case 3 is like-for-like, and the caveat goes with every case 1–2 result (§7.1) | Decided, 23 Nov 2026 | All |
+| OD2 | Do code-initiated tool calls count against the 40-per-turn cap? | Yes. If dev runs show the cap badly hurts our agent, we revisit before the final runs. The only allowed fix is rebalancing the budget split, never raising the cap, which would mean rerunning all baselines (out of budget; §4.5) | Decided, 1 Dec 2026 | All |
+| OD3 | Do gate answers count as user turns? | No; gate burden is reported (§7.2) | Decided, 1 Dec 2026 | All |
+| OD4 | Sim gate answering | An LLM plus the frozen rules SG1–SG9 (§3.5) | Decided (owner default), 1 Dec 2026 | Vishwani |
+| OD5 | How do the three screeners differ? | Role prompts: strict, recall-oriented, and reordered strict (§4.2) | Decided (owner default), 1 Dec 2026 | Vishwani |
+| OD6 | Adaptive sampling rule | B and C screen A's includes and unsures plus a fixed-seed 20% of A's excludes, escalating on disagreement (§4.2) | Decided (owner default), 1 Dec 2026 | Vishwani |
+| OD7 | Effort setting | The same as the baseline everywhere: no effort parameter, so the API default (§6) | Decided, 1 Dec 2026 | All |
+| OD8 | Outline gate? | No separate gate. The agent proposes the outline, and the researcher edits and approves it inside the G2 paper-set card (§2.4, §3.3, §4.4); the sim user follows SG9 | Decided, 1 Dec 2026 | Bhanu; SG9: Vishwani |
+| OD9 | Does the judge read gate traffic? | The main judge reads chat messages only, for both agents. A sensitivity check re-judges our final runs with chat plus gate messages; both are reported, with chat-only as the primary result (§7.1; ≈ $2–3) | Decided, 1 Dec 2026 | Vishwani |
+| OD10 | Fix the baseline's empty forced answer? | No; report results with and without the affected runs (F8) | Decided (owner default), 1 Dec 2026 | All |
+| OD11 | Dev cases | Start with one: school meal nudges (systematic review), carrying every seeded construct. Add growth mindset (related work) only if time allows (§7.4) | Decided (owner default), 1 Dec 2026 | Vishwani |
+| OD12 | Interface stack | Streamlit now (§3.4). A full web app (backend plus frontend) is a Phase 4 bonus only if functionality is complete | Decided, 1 Dec 2026 | Wendi |
+| OD13 | Does the baseline use the same Streamlit chat view in the user study? | Yes | Decided (owner default), 1 Dec 2026 | Wendi |
+| OD14 | User-study size | 3 participants minimum; 5–6 if credits allow. Recruiting starts the week of 1 Dec (§8) | Decided, 1 Dec 2026 | Wendi |
+| OD15 | Message Batches API | For all scoring, the sensitivity check and judge re-scoring, for both agents; replay when only the scoring code changes | Decided (owner default), 1 Dec 2026 | Vishwani |
+| OD16 | Survey changes | Required answers (explicit skip allowed); the comparative question goes in a study addendum | Decided (owner default), 1 Dec 2026 | Wendi |
+| OD17 | Ablations | Optional, extra credits only; A1 first, one run per case (§7.6) | Decided (owner default), 1 Dec 2026 | Bhanu |
+| OD18 | Success targets | The §1 table. The targets are goals, not requirements; a missed target is reported and explained | Decided, 1 Dec 2026 | All |
+| OD19 | The case 3 human run | Labelled the case 3 **video recording run** (the README's test video); neither a pilot nor study data. The folder is committed (`d006273`); a note file in it saying so is still to add | Decided, 1 Dec 2026 | Wendi |
+| OD20 | Dates | Phase 0 Dec 2; Phase 1 Dec 6; Phase 2 and freeze Dec 9; Phase 3 (final runs and user study) Dec 9–12; slide deck Dec 14; report and website Dec 18 (§10) | Decided, 1 Dec 2026 | All |
+| OD21 | Dev-tier models | Gemini: gemini-3.8-flash for the agent and the dev judge, gemini-3.1-flash-lite for the sim user. Ollama as a local fallback. Names go only in `models.yaml` (§6) | Decided (owner default), 1 Dec 2026 | Bhanu |
+| OD22 | Budgets | Claude: $55 in total ($15 now, plus a $40 top-up before the calibration runs). Gemini: a separate $75 in credits with a $40 spending cap. Every paid batch is agreed first (§9) | Decided, 1 Dec 2026 | All |
+| OD23 | Which model runs the baseline in user-study sessions? | Sonnet 5.5, unlike the automated case 1–2 baselines on Opus 5.5. Chosen for cost and approved by the professor; stated in the report's limitations (§7.1, §8) | Decided, 1 Dec 2026 | Wendi |
+| OD24 | Merge the criteria and query gates into one plan gate (G1)? | Yes (§2.4) | Decided, 1 Dec 2026 | All |
 
 ### Risks
 
 | Risk | Mitigation |
 |---|---|
-| **$55 leaves almost no slack:** required items ≈ $44.5, plus a minimum user study | Measure cost after calibration; follow the cut order in §9; ablations are optional |
-| **The cost target (≤ 2×) is at risk** for cases 2 and 3 (≈ 2.0× and 2.4× by the estimate) | Calibration measures it; fewer resolve calls and smaller re-screen sets; report it if missed |
-| **The tool budget starves chasing and status checks,** cutting recall | Measured first in Phase 1; a smaller split with honest `sweep_only` / `unchecked` statuses |
-| **Phase 3 is 4 days** (Dec 7–11): final runs, baseline reruns, user study and analysis | Freeze by Dec 7; start the baseline reruns as soon as OD1 is settled; book participants in Phase 2; submit Batch scoring early (up to 24 h) |
+| **The Claude budget is tight, and $40 of it arrives as a top-up:** required items ≈ $37, plus a user study of ≈ $7–14 | Measure cost after calibration; follow the cut order in §9; ablations are optional. Request the top-up early in Phase 1, since calibration (and so the Dec 9 freeze) waits for it |
+| **Cases 1–2 compare a Sonnet 5.5 agent against Opus 5.5 baselines,** so any difference mixes our design with the model. In the user study, the baselines run on Sonnet instead | Approved by the professor (OD1, OD23). Conservative for us; the caveat goes with every case 1–2 result; case 3 and the user study are like-for-like; both differences go in the report's limitations. The Sonnet judge could favour our agent, which §7.7 checks per agent |
+| **The cost target (≤ 2×) is at risk** in case 3 (≈ 2.4× by the estimate), the only like-for-like case | Calibration measures it; fewer resolve calls and smaller re-screen sets; a miss is reported and explained (OD18) |
+| **The tool budget starves chasing and status checks,** cutting recall | Measured first in Phase 1. If the cap badly hurts our agent, revisit before the final runs, but only by rebalancing the split (OD2); shortfalls show as `sweep_only` / `unchecked` |
+| **Only one dev case, a systematic review** (OD11), so related-work and field-map behaviour is untested before the final runs | The dev case carries every seeded construct, including a criteria change, a drop question and a drafting request; the `_toy` samples; add growth mindset if time allows |
+| **Phase 3 is 4 days** (Dec 9–12), right after the freeze, with the slide deck due Dec 14 | Recruit from the week of 1 Dec; freeze on Dec 9; submit Batch scoring as soon as runs finish (results can take up to 24 h) |
+| **Chat-only judging misses what our agent showed only at gates** | F5: the final report must carry everything scored; the sensitivity check reports both (OD9) |
 | **Ceiling effects.** The baseline is already strong on several metrics, and no target breakdown fired in case 3's sim runs | New metrics (`drop_list_f1`, `scope_flag_rate`, `first_map_overlap`); the user study; stating this up front |
 | **Gaming the judge.** The checker and the judge are the same model | F7, plus human validation on both agents (§7.7) |
-| **Gate burden.** Users rubber-stamp or disengage | A merged plan gate; at most 2 gates per turn and 2 rounds each; target ≤ ~8 interactions; report burden |
-| **Gemini differs from Claude, or hits free-tier rate limits** | 4–5 Claude calibration runs before the freeze; Ollama as a local fallback |
+| **Gate burden.** Users rubber-stamp or disengage | A merged plan gate (OD24); the outline inside G2 (OD8); at most 2 gates per turn and 2 rounds each; target ≤ ~8 interactions; report burden |
+| **Gemini differs from Claude, or the $40 Gemini cap runs out** | 4–5 Claude calibration runs before the freeze; the cost dashboard tracks Gemini spending; Ollama as a local fallback |
 | **Streamlit re-runs the script on every interaction,** while the conversation blocks | Run the conversation in a background thread with queues; one session per process; test in Phase 1 with the `fake` provider |
 | **Small samples** (5 runs, 3–6 participants) and no ablations | Descriptive claims only; state which components we can't separate |
-| **Opus vs. Sonnet baselines** aren't comparable | OD1 |
 | **Training-data knowledge** (case 1's well-known retractions) | `trap_evidence` reported for both agents |
-| **Contract churn** blocks parallel work | Freeze in v1; all-reviewer pull requests for interface changes; samples as fixtures |
+| **Contract churn** blocks parallel work | Frozen in v1; all-reviewer pull requests for interface changes, logged in §12; samples as fixtures |
 | **Dependency drift** (LangGraph, Streamlit, provider SDKs) | Pin exact versions in the Docker image; model calls stay in our own client |
+
+---
+
+## 12. Decision log
+
+v1 was frozen on 1 Dec 2026. **Any later change to this document needs team
+agreement and an entry below with the date, the change and the reason.**
+Entries are append-only: a reversed decision gets a new entry, never an edit
+to an old one. Until Dec 2, owners may adjust their "owner default" decisions
+(§11) through this log.
+
+| Date | Change | Reason | Agreed by |
+|---|---|---|---|
+| 23 Nov 2026 | OD1: no baseline reruns; our agent runs on Sonnet 5.5, and the case 1–2 baselines stay on Opus 5.5 | Budget; approved by the professor | Professor and team |
+| 1 Dec 2026 | v1 frozen. Team decisions: OD2, OD3, OD7, OD8, OD9, OD12, OD14, OD18, OD19, OD20, OD22, OD23, OD24 | Phase 0 review | Team |
+| 1 Dec 2026 | Owner defaults adopted: OD4, OD5, OD6, OD10, OD11 (one dev case first), OD13, OD15, OD16, OD17, OD21 (Gemini models) | Phase 0 review; owners may adjust until Dec 2 | Team |
