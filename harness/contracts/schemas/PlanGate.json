@@ -1,0 +1,355 @@
+{
+  "$defs": {
+    "BudgetSplit": {
+      "additionalProperties": false,
+      "properties": {
+        "chase": {
+          "minimum": 0,
+          "title": "Chase",
+          "type": "integer"
+        },
+        "full_record": {
+          "minimum": 0,
+          "title": "Full Record",
+          "type": "integer"
+        },
+        "reserve": {
+          "minimum": 0,
+          "title": "Reserve",
+          "type": "integer"
+        },
+        "search": {
+          "minimum": 0,
+          "title": "Search",
+          "type": "integer"
+        },
+        "status": {
+          "minimum": 0,
+          "title": "Status",
+          "type": "integer"
+        }
+      },
+      "required": [
+        "search",
+        "chase",
+        "status",
+        "full_record",
+        "reserve"
+      ],
+      "title": "BudgetSplit",
+      "type": "object"
+    },
+    "CategoryItem": {
+      "additionalProperties": false,
+      "properties": {
+        "id": {
+          "pattern": "^K\\d+$",
+          "title": "Id",
+          "type": "string"
+        },
+        "in_scope": {
+          "title": "In Scope",
+          "type": "boolean"
+        },
+        "label": {
+          "minLength": 1,
+          "title": "Label",
+          "type": "string"
+        },
+        "n": {
+          "minimum": 1,
+          "title": "N",
+          "type": "integer"
+        },
+        "type": {
+          "const": "category",
+          "title": "Type",
+          "type": "string"
+        }
+      },
+      "required": [
+        "id",
+        "label",
+        "in_scope",
+        "n",
+        "type"
+      ],
+      "title": "CategoryItem",
+      "type": "object"
+    },
+    "CriterionItem": {
+      "additionalProperties": false,
+      "properties": {
+        "checkable_at": {
+          "enum": [
+            "snippet",
+            "full"
+          ],
+          "title": "Checkable At",
+          "type": "string"
+        },
+        "field": {
+          "enum": [
+            "design",
+            "population",
+            "intervention",
+            "comparator",
+            "outcome",
+            "date",
+            "status",
+            "scope",
+            "other"
+          ],
+          "title": "Field",
+          "type": "string"
+        },
+        "id": {
+          "pattern": "^C\\d+$",
+          "title": "Id",
+          "type": "string"
+        },
+        "kind": {
+          "enum": [
+            "include",
+            "exclude"
+          ],
+          "title": "Kind",
+          "type": "string"
+        },
+        "n": {
+          "minimum": 1,
+          "title": "N",
+          "type": "integer"
+        },
+        "text": {
+          "minLength": 1,
+          "title": "Text",
+          "type": "string"
+        },
+        "type": {
+          "const": "criterion",
+          "title": "Type",
+          "type": "string"
+        }
+      },
+      "required": [
+        "id",
+        "kind",
+        "field",
+        "text",
+        "checkable_at",
+        "n",
+        "type"
+      ],
+      "title": "CriterionItem",
+      "type": "object"
+    },
+    "GateBudget": {
+      "additionalProperties": false,
+      "properties": {
+        "cap": {
+          "minimum": 1,
+          "title": "Cap",
+          "type": "integer"
+        },
+        "planned": {
+          "minimum": 0,
+          "title": "Planned",
+          "type": "integer"
+        },
+        "split": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/BudgetSplit"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "used": {
+          "minimum": 0,
+          "title": "Used",
+          "type": "integer"
+        }
+      },
+      "required": [
+        "cap",
+        "used",
+        "planned"
+      ],
+      "title": "GateBudget",
+      "type": "object"
+    },
+    "QueryItem": {
+      "additionalProperties": false,
+      "properties": {
+        "id": {
+          "pattern": "^Q\\d+$",
+          "title": "Id",
+          "type": "string"
+        },
+        "limit": {
+          "maximum": 50,
+          "minimum": 1,
+          "title": "Limit",
+          "type": "integer"
+        },
+        "n": {
+          "minimum": 1,
+          "title": "N",
+          "type": "integer"
+        },
+        "proposed_by": {
+          "enum": [
+            "agent",
+            "user"
+          ],
+          "title": "Proposed By",
+          "type": "string"
+        },
+        "purpose": {
+          "pattern": "^(facet:(design|population|intervention|comparator|outcome|date|status|scope|other)|re-search|status|expected-paper)$",
+          "title": "Purpose",
+          "type": "string"
+        },
+        "text": {
+          "minLength": 1,
+          "title": "Text",
+          "type": "string"
+        },
+        "type": {
+          "const": "query",
+          "title": "Type",
+          "type": "string"
+        },
+        "year_from": {
+          "anyOf": [
+            {
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Year From"
+        }
+      },
+      "required": [
+        "n",
+        "type",
+        "id",
+        "text",
+        "limit",
+        "purpose",
+        "proposed_by"
+      ],
+      "title": "QueryItem",
+      "type": "object"
+    }
+  },
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "description": "G1: a new criteria version and/or new queries (either part may be empty).",
+  "properties": {
+    "allowed_actions": {
+      "items": {
+        "enum": [
+          "approve",
+          "edit"
+        ],
+        "type": "string"
+      },
+      "minItems": 1,
+      "title": "Allowed Actions",
+      "type": "array"
+    },
+    "budget": {
+      "$ref": "#/$defs/GateBudget"
+    },
+    "criteria_version": {
+      "minimum": 1,
+      "title": "Criteria Version",
+      "type": "integer"
+    },
+    "edit_ops": {
+      "items": {
+        "type": "string"
+      },
+      "title": "Edit Ops",
+      "type": "array"
+    },
+    "gate_id": {
+      "title": "Gate Id",
+      "type": "string"
+    },
+    "items": {
+      "items": {
+        "discriminator": {
+          "mapping": {
+            "category": "#/$defs/CategoryItem",
+            "criterion": "#/$defs/CriterionItem",
+            "query": "#/$defs/QueryItem"
+          },
+          "propertyName": "type"
+        },
+        "oneOf": [
+          {
+            "$ref": "#/$defs/CriterionItem"
+          },
+          {
+            "$ref": "#/$defs/CategoryItem"
+          },
+          {
+            "$ref": "#/$defs/QueryItem"
+          }
+        ]
+      },
+      "title": "Items",
+      "type": "array"
+    },
+    "kind": {
+      "const": "plan",
+      "title": "Kind",
+      "type": "string"
+    },
+    "round": {
+      "maximum": 2,
+      "minimum": 1,
+      "title": "Round",
+      "type": "integer"
+    },
+    "text": {
+      "minLength": 1,
+      "title": "Text",
+      "type": "string"
+    },
+    "title": {
+      "minLength": 1,
+      "title": "Title",
+      "type": "string"
+    },
+    "turn": {
+      "minimum": 1,
+      "title": "Turn",
+      "type": "integer"
+    }
+  },
+  "required": [
+    "gate_id",
+    "turn",
+    "round",
+    "criteria_version",
+    "title",
+    "text",
+    "allowed_actions",
+    "edit_ops",
+    "budget",
+    "kind",
+    "items"
+  ],
+  "title": "PlanGate",
+  "type": "object"
+}

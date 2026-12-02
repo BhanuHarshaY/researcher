@@ -1,0 +1,211 @@
+{
+  "$defs": {
+    "Passage": {
+      "additionalProperties": false,
+      "properties": {
+        "pid": {
+          "pattern": "^\\S+#p\\d+$",
+          "title": "Pid",
+          "type": "string"
+        },
+        "section": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Section"
+        },
+        "text": {
+          "minLength": 1,
+          "title": "Text",
+          "type": "string"
+        }
+      },
+      "required": [
+        "pid",
+        "text"
+      ],
+      "title": "Passage",
+      "type": "object"
+    },
+    "SeenText": {
+      "additionalProperties": false,
+      "description": "Exactly what the tools returned. `abstract` is the full abstract from\nget_paper; `snippet` is the search-result snippet.",
+      "properties": {
+        "abstract": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Abstract"
+        },
+        "passages": {
+          "anyOf": [
+            {
+              "items": {
+                "$ref": "#/$defs/Passage"
+              },
+              "type": "array"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Passages"
+        },
+        "snippet": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Snippet"
+        },
+        "title": {
+          "minLength": 1,
+          "title": "Title",
+          "type": "string"
+        }
+      },
+      "required": [
+        "title"
+      ],
+      "title": "SeenText",
+      "type": "object"
+    }
+  },
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "properties": {
+    "authors": {
+      "default": [],
+      "items": {
+        "type": "string"
+      },
+      "title": "Authors",
+      "type": "array"
+    },
+    "category_id": {
+      "anyOf": [
+        {
+          "pattern": "^K\\d+$",
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Category Id"
+    },
+    "doi": {
+      "anyOf": [
+        {
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Doi"
+    },
+    "found_by": {
+      "default": [],
+      "description": "log seq of the queries or citation lists that surfaced it",
+      "items": {
+        "type": "integer"
+      },
+      "title": "Found By",
+      "type": "array"
+    },
+    "id": {
+      "minLength": 1,
+      "pattern": "^\\S+$",
+      "title": "Id",
+      "type": "string"
+    },
+    "n_citations": {
+      "anyOf": [
+        {
+          "minimum": 0,
+          "type": "integer"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "N Citations"
+    },
+    "preprint_like": {
+      "default": false,
+      "title": "Preprint Like",
+      "type": "boolean"
+    },
+    "seen_level": {
+      "enum": [
+        "title",
+        "snippet",
+        "full"
+      ],
+      "title": "Seen Level",
+      "type": "string"
+    },
+    "seen_text": {
+      "$ref": "#/$defs/SeenText"
+    },
+    "title": {
+      "minLength": 1,
+      "title": "Title",
+      "type": "string"
+    },
+    "venue": {
+      "anyOf": [
+        {
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Venue"
+    },
+    "year": {
+      "anyOf": [
+        {
+          "type": "integer"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Year"
+    }
+  },
+  "required": [
+    "id",
+    "title",
+    "seen_level",
+    "seen_text"
+  ],
+  "title": "PaperView",
+  "type": "object"
+}

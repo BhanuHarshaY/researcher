@@ -1332,3 +1332,90 @@ to an old one. Until Dec 2, owners may adjust their "owner default" decisions
 | 23 Nov 2026 | OD1: no baseline reruns; our agent runs on Sonnet 5.5, and the case 1–2 baselines stay on Opus 5.5 | Budget; approved by the professor | Professor and team |
 | 1 Dec 2026 | v1 frozen. Team decisions: OD2, OD3, OD7, OD8, OD9, OD12, OD14, OD18, OD19, OD20, OD22, OD23, OD24 | Phase 0 review | Team |
 | 1 Dec 2026 | Owner defaults adopted: OD4, OD5, OD6, OD10, OD11 (one dev case first), OD13, OD15, OD16, OD17, OD21 (Gemini models) | Phase 0 review; owners may adjust until Dec 2 | Team |
+| 2 Dec 2026 | Contracts v1 clarifications (listed below): choices made in `harness/contracts/` where §3.2–3.3 were silent or the samples differed from the tables. §3 text is unchanged | Implementing the shared models (Phase 0) | Pending team review in the contracts PR |
+
+### 2 Dec 2026: Contracts v1 clarifications
+
+**Status: pending team review in the contracts PR** (`feat/contracts-models`).
+The models in `harness/contracts/` and the schemas in
+`harness/contracts/schemas/` follow these choices. If the review changes one,
+the models, schemas and this entry change in the same PR.
+
+1. **Optional fields the samples use but §3.2–3.3 don't list.**
+   - `PaperSetGate.not_discussed`: top-level list of approved papers left out
+     of the text (as in `gate_messages.json`).
+   - `Claim.note`: optional free text (as in `claim_check_output.json`).
+   - Claim evidence `text` is optional: the claim checker can link a passage
+     by `pid` alone, since the text is in the synthesis input.
+   - Claims in a per-section `ClaimCheckOutput` may omit `section_id`; they
+     belong to the batch's section, and `full_claims()` fills it in for the log.
+2. **Fields §3.2 lists that the samples omit, now optional:**
+   `Query.criteria_version` and `Query.proposed_by` (null when not set), and
+   `Decision.rationale`.
+3. **`SeenText.abstract`.** `get_paper` returns the full abstract, so a quote
+   at basis `full` may come from it. `seen_text` is `{title, snippet?,
+   abstract?, passages?}`, and the text present must match `seen_level`.
+4. **`QueryUpdate`.** A `query` log entry carries either a full `Query` or a
+   state change `{id, state, result}`, as in `log_excerpt.jsonl`. A query has a
+   `result` exactly when its state is `run`.
+5. **`CriteriaSet` and `CriteriaChange`.** `CriteriaSet` is `{version,
+   criteria, categories}`, what screeners receive. `CriteriaVersion` extends it
+   with `parent`, `created_turn`, `source_seq`, `diff` and `approved_by` (a
+   plan-gate id). `CriteriaVersion.diff` holds ids. Steering's input instead
+   uses `CriteriaChange`, whose `added` and `changed` hold full criteria (as in
+   `steering_input.json`).
+6. **Edit value shapes** (§3.3 names the ops only). `target` is the thing
+   acted on; `null` when code assigns the id.
+
+   | Op | `target` | `value` |
+   |---|---|---|
+   | `edit_criterion` | criterion id | at least one of `kind`, `field`, `text`, `checkable_at` |
+   | `add_criterion` | null | `{kind, field, text, checkable_at}` |
+   | `remove_criterion` | criterion id | null |
+   | `set_scope` | category id | `{in_scope}` |
+   | `edit_query` | query id | any of `text`, `year_from`, `limit` (≤ 50) |
+   | `add_query` | null | `{text, year_from, limit (default 50), purpose}` |
+   | `remove_query` | query id | null |
+   | `move` | paper id | `{to: include/exclude/unsure, criterion_id (required for exclude), section_id or "not_discussed" (include only)}` |
+   | `expect_paper` | null | `{title, author?, year?}` |
+   | `add_section` | the new section id | `{title, order?}` |
+   | `rename_section` | section id | `{title}` |
+   | `remove_section` | section id | null |
+   | `reorder_sections` | null | `{order: [every section id]}` |
+   | `assign_section` | paper id (an included paper) | `{section_id or "not_discussed"}` |
+
+   `response_errors()` checks the structure only: the ops are allowed on the
+   gate, every id named is in the gate or added earlier in the same response.
+   The SG1–SG9 limits stay in the sim gate validator.
+7. **Paper group names** on the paper-set gate, from §5: `included`,
+   `needs_call` (verdict `unsure`), `status_flag` (include or exclude, with a
+   flagged status result), `out_of_scope` and `excluded` (both `exclude`).
+   Only included papers get a `section_id`.
+8. **Coverage report additions** (from §4.1; not in the sample):
+   optional `screening` counts by verdict and by basis; `status.unchecked`
+   next to `checked`, `sweep_only` and `flags`; and the `expected_papers`
+   entry shape `{named, paper_id?, verdict: include/exclude/unsure/not_screened/not_found}`.
+9. **Rules stricter than the tables state.**
+   - A claim's inline `[id]` citations must equal its `cited_ids`, and every
+     cited paper has linked text.
+   - A claim kept after checking must be `supported` or `not_a_claim`; a
+     `misattributed` verdict needs a `correct_id` the claim doesn't already cite.
+   - A unanimous screener vote is final: the combiner's verdict must match it.
+   - `votes` appear only on combiner decisions, and every combiner decision has
+     them, except the budget case below.
+   - Only two kinds of decision may have no quote: a user move, and a paper
+     left unscreened because the turn's budget ran out.
+   - **Budget-exhausted case.** `Decision.reason: "budget_exhausted"` marks a
+     paper code couldn't finish screening. It must have actor `combiner` and
+     verdict `unsure`; quote and votes are optional. `unchecked` is a
+     StatusCheck result, never a decision verdict.
+10. **`prev_sha256`** accepts any string or null, because the sample log uses
+    placeholders and the hash chain is a stretch item (§4.6).
+    `chain_errors()` checks a real chain: each line's `prev_sha256` is the
+    sha256 of the previous line.
+11. **Also defined in the models:** id formats taken from the samples
+    (decision `D<n>`, claim `S<n>-c<n>`, screening batch `t<turn>-b<n>`,
+    passage `<paper_id>#p<n>`), and the log payloads §3.2 doesn't spell out:
+    messages `{text}`, `tool_call` `{name, input}`, `tool_result` `{name, ids,
+    sha256, is_error}`, `budget` `{cap, used, reserve, event}` and `error`
+    `{message, node?}`.

@@ -1,0 +1,1139 @@
+{
+  "$defs": {
+    "BudgetSplit": {
+      "additionalProperties": false,
+      "properties": {
+        "chase": {
+          "minimum": 0,
+          "title": "Chase",
+          "type": "integer"
+        },
+        "full_record": {
+          "minimum": 0,
+          "title": "Full Record",
+          "type": "integer"
+        },
+        "reserve": {
+          "minimum": 0,
+          "title": "Reserve",
+          "type": "integer"
+        },
+        "search": {
+          "minimum": 0,
+          "title": "Search",
+          "type": "integer"
+        },
+        "status": {
+          "minimum": 0,
+          "title": "Status",
+          "type": "integer"
+        }
+      },
+      "required": [
+        "search",
+        "chase",
+        "status",
+        "full_record",
+        "reserve"
+      ],
+      "title": "BudgetSplit",
+      "type": "object"
+    },
+    "CategoryItem": {
+      "additionalProperties": false,
+      "properties": {
+        "id": {
+          "pattern": "^K\\d+$",
+          "title": "Id",
+          "type": "string"
+        },
+        "in_scope": {
+          "title": "In Scope",
+          "type": "boolean"
+        },
+        "label": {
+          "minLength": 1,
+          "title": "Label",
+          "type": "string"
+        },
+        "n": {
+          "minimum": 1,
+          "title": "N",
+          "type": "integer"
+        },
+        "type": {
+          "const": "category",
+          "title": "Type",
+          "type": "string"
+        }
+      },
+      "required": [
+        "id",
+        "label",
+        "in_scope",
+        "n",
+        "type"
+      ],
+      "title": "CategoryItem",
+      "type": "object"
+    },
+    "ChaseSummary": {
+      "additionalProperties": false,
+      "properties": {
+        "citations_of": {
+          "default": [],
+          "items": {
+            "minLength": 1,
+            "pattern": "^\\S+$",
+            "type": "string"
+          },
+          "title": "Citations Of",
+          "type": "array"
+        },
+        "new_papers": {
+          "default": [],
+          "items": {
+            "minLength": 1,
+            "pattern": "^\\S+$",
+            "type": "string"
+          },
+          "title": "New Papers",
+          "type": "array"
+        },
+        "references_of": {
+          "default": [],
+          "items": {
+            "minLength": 1,
+            "pattern": "^\\S+$",
+            "type": "string"
+          },
+          "title": "References Of",
+          "type": "array"
+        }
+      },
+      "title": "ChaseSummary",
+      "type": "object"
+    },
+    "CoverageQuery": {
+      "additionalProperties": false,
+      "properties": {
+        "id": {
+          "pattern": "^Q\\d+$",
+          "title": "Id",
+          "type": "string"
+        },
+        "returned": {
+          "minimum": 0,
+          "title": "Returned",
+          "type": "integer"
+        },
+        "total_matches": {
+          "minimum": 0,
+          "title": "Total Matches",
+          "type": "integer"
+        },
+        "truncated": {
+          "title": "Truncated",
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "id",
+        "total_matches",
+        "returned",
+        "truncated"
+      ],
+      "title": "CoverageQuery",
+      "type": "object"
+    },
+    "CoverageReport": {
+      "additionalProperties": false,
+      "properties": {
+        "chase": {
+          "$ref": "#/$defs/ChaseSummary"
+        },
+        "expected_papers": {
+          "default": [],
+          "items": {
+            "$ref": "#/$defs/ExpectedPaper"
+          },
+          "title": "Expected Papers",
+          "type": "array"
+        },
+        "frequently_cited_not_included": {
+          "default": [],
+          "items": {
+            "$ref": "#/$defs/FrequentlyCited"
+          },
+          "title": "Frequently Cited Not Included",
+          "type": "array"
+        },
+        "left_undone": {
+          "default": [],
+          "items": {
+            "type": "string"
+          },
+          "title": "Left Undone",
+          "type": "array"
+        },
+        "queries": {
+          "items": {
+            "$ref": "#/$defs/CoverageQuery"
+          },
+          "title": "Queries",
+          "type": "array"
+        },
+        "screening": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/ScreeningCounts"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "seen": {
+          "$ref": "#/$defs/SeenCounts"
+        },
+        "status": {
+          "$ref": "#/$defs/StatusCoverage"
+        }
+      },
+      "required": [
+        "queries",
+        "seen",
+        "chase",
+        "status"
+      ],
+      "title": "CoverageReport",
+      "type": "object"
+    },
+    "CriterionItem": {
+      "additionalProperties": false,
+      "properties": {
+        "checkable_at": {
+          "enum": [
+            "snippet",
+            "full"
+          ],
+          "title": "Checkable At",
+          "type": "string"
+        },
+        "field": {
+          "enum": [
+            "design",
+            "population",
+            "intervention",
+            "comparator",
+            "outcome",
+            "date",
+            "status",
+            "scope",
+            "other"
+          ],
+          "title": "Field",
+          "type": "string"
+        },
+        "id": {
+          "pattern": "^C\\d+$",
+          "title": "Id",
+          "type": "string"
+        },
+        "kind": {
+          "enum": [
+            "include",
+            "exclude"
+          ],
+          "title": "Kind",
+          "type": "string"
+        },
+        "n": {
+          "minimum": 1,
+          "title": "N",
+          "type": "integer"
+        },
+        "text": {
+          "minLength": 1,
+          "title": "Text",
+          "type": "string"
+        },
+        "type": {
+          "const": "criterion",
+          "title": "Type",
+          "type": "string"
+        }
+      },
+      "required": [
+        "id",
+        "kind",
+        "field",
+        "text",
+        "checkable_at",
+        "n",
+        "type"
+      ],
+      "title": "CriterionItem",
+      "type": "object"
+    },
+    "ExpectedPaper": {
+      "additionalProperties": false,
+      "properties": {
+        "named": {
+          "description": "what the user named",
+          "minLength": 1,
+          "title": "Named",
+          "type": "string"
+        },
+        "paper_id": {
+          "anyOf": [
+            {
+              "minLength": 1,
+              "pattern": "^\\S+$",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Paper Id"
+        },
+        "verdict": {
+          "enum": [
+            "include",
+            "exclude",
+            "unsure",
+            "not_screened",
+            "not_found"
+          ],
+          "title": "Verdict",
+          "type": "string"
+        }
+      },
+      "required": [
+        "named",
+        "verdict"
+      ],
+      "title": "ExpectedPaper",
+      "type": "object"
+    },
+    "FrequentlyCited": {
+      "additionalProperties": false,
+      "properties": {
+        "cited_by_included": {
+          "minimum": 1,
+          "title": "Cited By Included",
+          "type": "integer"
+        },
+        "criterion_id": {
+          "anyOf": [
+            {
+              "pattern": "^C\\d+$",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Criterion Id"
+        },
+        "paper_id": {
+          "minLength": 1,
+          "pattern": "^\\S+$",
+          "title": "Paper Id",
+          "type": "string"
+        },
+        "verdict": {
+          "enum": [
+            "exclude",
+            "unsure",
+            "not_screened"
+          ],
+          "title": "Verdict",
+          "type": "string"
+        }
+      },
+      "required": [
+        "paper_id",
+        "cited_by_included",
+        "verdict"
+      ],
+      "title": "FrequentlyCited",
+      "type": "object"
+    },
+    "GateBudget": {
+      "additionalProperties": false,
+      "properties": {
+        "cap": {
+          "minimum": 1,
+          "title": "Cap",
+          "type": "integer"
+        },
+        "planned": {
+          "minimum": 0,
+          "title": "Planned",
+          "type": "integer"
+        },
+        "split": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/BudgetSplit"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "used": {
+          "minimum": 0,
+          "title": "Used",
+          "type": "integer"
+        }
+      },
+      "required": [
+        "cap",
+        "used",
+        "planned"
+      ],
+      "title": "GateBudget",
+      "type": "object"
+    },
+    "PaperItem": {
+      "additionalProperties": false,
+      "properties": {
+        "basis": {
+          "anyOf": [
+            {
+              "enum": [
+                "title",
+                "snippet",
+                "full"
+              ],
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Basis"
+        },
+        "category_id": {
+          "anyOf": [
+            {
+              "pattern": "^K\\d+$",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Category Id"
+        },
+        "criterion_id": {
+          "anyOf": [
+            {
+              "pattern": "^C\\d+$",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Criterion Id"
+        },
+        "decided_by": {
+          "enum": [
+            "combiner",
+            "resolver",
+            "status",
+            "carried",
+            "user"
+          ],
+          "title": "Decided By",
+          "type": "string"
+        },
+        "found_by": {
+          "default": [],
+          "items": {
+            "pattern": "^(Q\\d+|(references|citations):\\S+|expected)$",
+            "type": "string"
+          },
+          "title": "Found By",
+          "type": "array"
+        },
+        "group": {
+          "enum": [
+            "included",
+            "needs_call",
+            "status_flag",
+            "out_of_scope",
+            "excluded"
+          ],
+          "title": "Group",
+          "type": "string"
+        },
+        "n": {
+          "minimum": 1,
+          "title": "N",
+          "type": "integer"
+        },
+        "paper_id": {
+          "minLength": 1,
+          "pattern": "^\\S+$",
+          "title": "Paper Id",
+          "type": "string"
+        },
+        "quote": {
+          "anyOf": [
+            {
+              "minLength": 1,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Quote"
+        },
+        "section_id": {
+          "anyOf": [
+            {
+              "pattern": "^S\\d+$",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Section Id"
+        },
+        "status": {
+          "$ref": "#/$defs/StatusResult"
+        },
+        "title": {
+          "minLength": 1,
+          "title": "Title",
+          "type": "string"
+        },
+        "type": {
+          "const": "paper",
+          "title": "Type",
+          "type": "string"
+        },
+        "verdict": {
+          "enum": [
+            "include",
+            "exclude",
+            "unsure"
+          ],
+          "title": "Verdict",
+          "type": "string"
+        },
+        "votes": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Votes"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "year": {
+          "anyOf": [
+            {
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Year"
+        }
+      },
+      "required": [
+        "n",
+        "type",
+        "paper_id",
+        "title",
+        "group",
+        "verdict",
+        "status",
+        "decided_by"
+      ],
+      "title": "PaperItem",
+      "type": "object"
+    },
+    "PaperSetGate": {
+      "additionalProperties": false,
+      "description": "G2: the paper set and the proposed outline.",
+      "properties": {
+        "allowed_actions": {
+          "items": {
+            "enum": [
+              "approve",
+              "edit"
+            ],
+            "type": "string"
+          },
+          "minItems": 1,
+          "title": "Allowed Actions",
+          "type": "array"
+        },
+        "budget": {
+          "$ref": "#/$defs/GateBudget"
+        },
+        "coverage": {
+          "$ref": "#/$defs/CoverageReport"
+        },
+        "criteria_version": {
+          "minimum": 1,
+          "title": "Criteria Version",
+          "type": "integer"
+        },
+        "edit_ops": {
+          "items": {
+            "type": "string"
+          },
+          "title": "Edit Ops",
+          "type": "array"
+        },
+        "gate_id": {
+          "title": "Gate Id",
+          "type": "string"
+        },
+        "items": {
+          "items": {
+            "discriminator": {
+              "mapping": {
+                "paper": "#/$defs/PaperItem",
+                "section": "#/$defs/SectionItem"
+              },
+              "propertyName": "type"
+            },
+            "oneOf": [
+              {
+                "$ref": "#/$defs/PaperItem"
+              },
+              {
+                "$ref": "#/$defs/SectionItem"
+              }
+            ]
+          },
+          "title": "Items",
+          "type": "array"
+        },
+        "kind": {
+          "const": "paper_set",
+          "title": "Kind",
+          "type": "string"
+        },
+        "not_discussed": {
+          "default": [],
+          "items": {
+            "minLength": 1,
+            "pattern": "^\\S+$",
+            "type": "string"
+          },
+          "title": "Not Discussed",
+          "type": "array"
+        },
+        "outline_version": {
+          "minimum": 1,
+          "title": "Outline Version",
+          "type": "integer"
+        },
+        "round": {
+          "maximum": 2,
+          "minimum": 1,
+          "title": "Round",
+          "type": "integer"
+        },
+        "text": {
+          "minLength": 1,
+          "title": "Text",
+          "type": "string"
+        },
+        "title": {
+          "minLength": 1,
+          "title": "Title",
+          "type": "string"
+        },
+        "turn": {
+          "minimum": 1,
+          "title": "Turn",
+          "type": "integer"
+        }
+      },
+      "required": [
+        "gate_id",
+        "turn",
+        "round",
+        "criteria_version",
+        "title",
+        "text",
+        "allowed_actions",
+        "edit_ops",
+        "budget",
+        "kind",
+        "outline_version",
+        "items",
+        "coverage"
+      ],
+      "title": "PaperSetGate",
+      "type": "object"
+    },
+    "PlanGate": {
+      "additionalProperties": false,
+      "description": "G1: a new criteria version and/or new queries (either part may be empty).",
+      "properties": {
+        "allowed_actions": {
+          "items": {
+            "enum": [
+              "approve",
+              "edit"
+            ],
+            "type": "string"
+          },
+          "minItems": 1,
+          "title": "Allowed Actions",
+          "type": "array"
+        },
+        "budget": {
+          "$ref": "#/$defs/GateBudget"
+        },
+        "criteria_version": {
+          "minimum": 1,
+          "title": "Criteria Version",
+          "type": "integer"
+        },
+        "edit_ops": {
+          "items": {
+            "type": "string"
+          },
+          "title": "Edit Ops",
+          "type": "array"
+        },
+        "gate_id": {
+          "title": "Gate Id",
+          "type": "string"
+        },
+        "items": {
+          "items": {
+            "discriminator": {
+              "mapping": {
+                "category": "#/$defs/CategoryItem",
+                "criterion": "#/$defs/CriterionItem",
+                "query": "#/$defs/QueryItem"
+              },
+              "propertyName": "type"
+            },
+            "oneOf": [
+              {
+                "$ref": "#/$defs/CriterionItem"
+              },
+              {
+                "$ref": "#/$defs/CategoryItem"
+              },
+              {
+                "$ref": "#/$defs/QueryItem"
+              }
+            ]
+          },
+          "title": "Items",
+          "type": "array"
+        },
+        "kind": {
+          "const": "plan",
+          "title": "Kind",
+          "type": "string"
+        },
+        "round": {
+          "maximum": 2,
+          "minimum": 1,
+          "title": "Round",
+          "type": "integer"
+        },
+        "text": {
+          "minLength": 1,
+          "title": "Text",
+          "type": "string"
+        },
+        "title": {
+          "minLength": 1,
+          "title": "Title",
+          "type": "string"
+        },
+        "turn": {
+          "minimum": 1,
+          "title": "Turn",
+          "type": "integer"
+        }
+      },
+      "required": [
+        "gate_id",
+        "turn",
+        "round",
+        "criteria_version",
+        "title",
+        "text",
+        "allowed_actions",
+        "edit_ops",
+        "budget",
+        "kind",
+        "items"
+      ],
+      "title": "PlanGate",
+      "type": "object"
+    },
+    "QueryItem": {
+      "additionalProperties": false,
+      "properties": {
+        "id": {
+          "pattern": "^Q\\d+$",
+          "title": "Id",
+          "type": "string"
+        },
+        "limit": {
+          "maximum": 50,
+          "minimum": 1,
+          "title": "Limit",
+          "type": "integer"
+        },
+        "n": {
+          "minimum": 1,
+          "title": "N",
+          "type": "integer"
+        },
+        "proposed_by": {
+          "enum": [
+            "agent",
+            "user"
+          ],
+          "title": "Proposed By",
+          "type": "string"
+        },
+        "purpose": {
+          "pattern": "^(facet:(design|population|intervention|comparator|outcome|date|status|scope|other)|re-search|status|expected-paper)$",
+          "title": "Purpose",
+          "type": "string"
+        },
+        "text": {
+          "minLength": 1,
+          "title": "Text",
+          "type": "string"
+        },
+        "type": {
+          "const": "query",
+          "title": "Type",
+          "type": "string"
+        },
+        "year_from": {
+          "anyOf": [
+            {
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Year From"
+        }
+      },
+      "required": [
+        "n",
+        "type",
+        "id",
+        "text",
+        "limit",
+        "purpose",
+        "proposed_by"
+      ],
+      "title": "QueryItem",
+      "type": "object"
+    },
+    "ScreeningCounts": {
+      "additionalProperties": false,
+      "properties": {
+        "by_basis": {
+          "additionalProperties": {
+            "type": "integer"
+          },
+          "default": {},
+          "propertyNames": {
+            "enum": [
+              "title",
+              "snippet",
+              "full"
+            ]
+          },
+          "title": "By Basis",
+          "type": "object"
+        },
+        "by_verdict": {
+          "additionalProperties": {
+            "type": "integer"
+          },
+          "default": {},
+          "propertyNames": {
+            "enum": [
+              "include",
+              "exclude",
+              "unsure"
+            ]
+          },
+          "title": "By Verdict",
+          "type": "object"
+        }
+      },
+      "title": "ScreeningCounts",
+      "type": "object"
+    },
+    "SectionItem": {
+      "additionalProperties": false,
+      "properties": {
+        "n": {
+          "minimum": 1,
+          "title": "N",
+          "type": "integer"
+        },
+        "order": {
+          "minimum": 1,
+          "title": "Order",
+          "type": "integer"
+        },
+        "papers": {
+          "default": [],
+          "items": {
+            "minLength": 1,
+            "pattern": "^\\S+$",
+            "type": "string"
+          },
+          "title": "Papers",
+          "type": "array"
+        },
+        "section_id": {
+          "pattern": "^S\\d+$",
+          "title": "Section Id",
+          "type": "string"
+        },
+        "title": {
+          "minLength": 1,
+          "title": "Title",
+          "type": "string"
+        },
+        "type": {
+          "const": "section",
+          "title": "Type",
+          "type": "string"
+        }
+      },
+      "required": [
+        "section_id",
+        "title",
+        "order",
+        "n",
+        "type"
+      ],
+      "title": "SectionItem",
+      "type": "object"
+    },
+    "SeenCounts": {
+      "additionalProperties": false,
+      "properties": {
+        "full": {
+          "minimum": 0,
+          "title": "Full",
+          "type": "integer"
+        },
+        "snippet": {
+          "minimum": 0,
+          "title": "Snippet",
+          "type": "integer"
+        },
+        "title": {
+          "minimum": 0,
+          "title": "Title",
+          "type": "integer"
+        }
+      },
+      "required": [
+        "full",
+        "snippet",
+        "title"
+      ],
+      "title": "SeenCounts",
+      "type": "object"
+    },
+    "StatusCoverage": {
+      "additionalProperties": false,
+      "properties": {
+        "checked": {
+          "default": [],
+          "items": {
+            "minLength": 1,
+            "pattern": "^\\S+$",
+            "type": "string"
+          },
+          "title": "Checked",
+          "type": "array"
+        },
+        "flags": {
+          "default": [],
+          "items": {
+            "minLength": 1,
+            "pattern": "^\\S+$",
+            "type": "string"
+          },
+          "title": "Flags",
+          "type": "array"
+        },
+        "sweep_only": {
+          "default": [],
+          "items": {
+            "minLength": 1,
+            "pattern": "^\\S+$",
+            "type": "string"
+          },
+          "title": "Sweep Only",
+          "type": "array"
+        },
+        "unchecked": {
+          "default": [],
+          "items": {
+            "minLength": 1,
+            "pattern": "^\\S+$",
+            "type": "string"
+          },
+          "title": "Unchecked",
+          "type": "array"
+        }
+      },
+      "title": "StatusCoverage",
+      "type": "object"
+    },
+    "StatusResult": {
+      "additionalProperties": false,
+      "properties": {
+        "evidence_id": {
+          "anyOf": [
+            {
+              "minLength": 1,
+              "pattern": "^\\S+$",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "the notice or journal version",
+          "title": "Evidence Id"
+        },
+        "method": {
+          "anyOf": [
+            {
+              "enum": [
+                "notice_sweep",
+                "get_citations",
+                "title_search"
+              ],
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Method"
+        },
+        "result": {
+          "enum": [
+            "no_notice_found",
+            "sweep_only",
+            "retraction",
+            "withdrawal",
+            "expression_of_concern",
+            "superseded",
+            "unchecked"
+          ],
+          "title": "Result",
+          "type": "string"
+        }
+      },
+      "required": [
+        "result"
+      ],
+      "title": "StatusResult",
+      "type": "object"
+    },
+    "Votes": {
+      "additionalProperties": false,
+      "properties": {
+        "A": {
+          "enum": [
+            "include",
+            "exclude",
+            "unsure"
+          ],
+          "title": "A",
+          "type": "string"
+        },
+        "B": {
+          "enum": [
+            "include",
+            "exclude",
+            "unsure"
+          ],
+          "title": "B",
+          "type": "string"
+        },
+        "C": {
+          "enum": [
+            "include",
+            "exclude",
+            "unsure"
+          ],
+          "title": "C",
+          "type": "string"
+        }
+      },
+      "required": [
+        "A",
+        "B",
+        "C"
+      ],
+      "title": "Votes",
+      "type": "object"
+    }
+  },
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "discriminator": {
+    "mapping": {
+      "paper_set": "#/$defs/PaperSetGate",
+      "plan": "#/$defs/PlanGate"
+    },
+    "propertyName": "kind"
+  },
+  "oneOf": [
+    {
+      "$ref": "#/$defs/PlanGate"
+    },
+    {
+      "$ref": "#/$defs/PaperSetGate"
+    }
+  ],
+  "title": "Gate"
+}

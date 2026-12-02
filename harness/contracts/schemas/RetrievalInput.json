@@ -1,0 +1,338 @@
+{
+  "$defs": {
+    "BudgetPlan": {
+      "additionalProperties": false,
+      "properties": {
+        "chase": {
+          "minimum": 0,
+          "title": "Chase",
+          "type": "integer"
+        },
+        "full_record": {
+          "minimum": 0,
+          "title": "Full Record",
+          "type": "integer"
+        },
+        "search": {
+          "minimum": 0,
+          "title": "Search",
+          "type": "integer"
+        },
+        "status": {
+          "minimum": 0,
+          "title": "Status",
+          "type": "integer"
+        }
+      },
+      "required": [
+        "search",
+        "chase",
+        "status",
+        "full_record"
+      ],
+      "title": "BudgetPlan",
+      "type": "object"
+    },
+    "BudgetState": {
+      "additionalProperties": false,
+      "description": "Tool-call budget for the current user turn (OD2: every executed call counts).",
+      "properties": {
+        "cap": {
+          "minimum": 1,
+          "title": "Cap",
+          "type": "integer"
+        },
+        "plan": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/BudgetPlan"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "reserve": {
+          "minimum": 0,
+          "title": "Reserve",
+          "type": "integer"
+        },
+        "used": {
+          "minimum": 0,
+          "title": "Used",
+          "type": "integer"
+        }
+      },
+      "required": [
+        "cap",
+        "used",
+        "reserve"
+      ],
+      "title": "BudgetState",
+      "type": "object"
+    },
+    "ChaseSettings": {
+      "additionalProperties": false,
+      "properties": {
+        "citations_for_top": {
+          "minimum": 0,
+          "title": "Citations For Top",
+          "type": "integer"
+        },
+        "expected_paper_min_citers": {
+          "minimum": 1,
+          "title": "Expected Paper Min Citers",
+          "type": "integer"
+        },
+        "max_seeds": {
+          "minimum": 0,
+          "title": "Max Seeds",
+          "type": "integer"
+        },
+        "references": {
+          "title": "References",
+          "type": "boolean"
+        },
+        "seed_rank": {
+          "items": {
+            "enum": [
+              "cited_by_included",
+              "n_citations"
+            ],
+            "type": "string"
+          },
+          "title": "Seed Rank",
+          "type": "array"
+        }
+      },
+      "required": [
+        "max_seeds",
+        "seed_rank",
+        "references",
+        "citations_for_top",
+        "expected_paper_min_citers"
+      ],
+      "title": "ChaseSettings",
+      "type": "object"
+    },
+    "Query": {
+      "additionalProperties": false,
+      "properties": {
+        "criteria_version": {
+          "anyOf": [
+            {
+              "minimum": 1,
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Criteria Version"
+        },
+        "id": {
+          "pattern": "^Q\\d+$",
+          "title": "Id",
+          "type": "string"
+        },
+        "limit": {
+          "default": 50,
+          "maximum": 50,
+          "minimum": 1,
+          "title": "Limit",
+          "type": "integer"
+        },
+        "proposed_by": {
+          "anyOf": [
+            {
+              "enum": [
+                "agent",
+                "user"
+              ],
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Proposed By"
+        },
+        "purpose": {
+          "pattern": "^(facet:(design|population|intervention|comparator|outcome|date|status|scope|other)|re-search|status|expected-paper)$",
+          "title": "Purpose",
+          "type": "string"
+        },
+        "result": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/QueryResult"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "state": {
+          "default": "proposed",
+          "enum": [
+            "proposed",
+            "approved",
+            "edited",
+            "removed",
+            "run"
+          ],
+          "title": "State",
+          "type": "string"
+        },
+        "text": {
+          "minLength": 1,
+          "title": "Text",
+          "type": "string"
+        },
+        "year_from": {
+          "anyOf": [
+            {
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Year From"
+        }
+      },
+      "required": [
+        "id",
+        "text",
+        "purpose"
+      ],
+      "title": "Query",
+      "type": "object"
+    },
+    "QueryResult": {
+      "additionalProperties": false,
+      "properties": {
+        "ids": {
+          "items": {
+            "minLength": 1,
+            "pattern": "^\\S+$",
+            "type": "string"
+          },
+          "title": "Ids",
+          "type": "array"
+        },
+        "returned": {
+          "minimum": 0,
+          "title": "Returned",
+          "type": "integer"
+        },
+        "total_matches": {
+          "minimum": 0,
+          "title": "Total Matches",
+          "type": "integer"
+        },
+        "truncated": {
+          "title": "Truncated",
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "ids",
+        "total_matches",
+        "returned",
+        "truncated"
+      ],
+      "title": "QueryResult",
+      "type": "object"
+    },
+    "StatusSettings": {
+      "additionalProperties": false,
+      "properties": {
+        "check_preprints": {
+          "title": "Check Preprints",
+          "type": "boolean"
+        },
+        "get_citations_for_included": {
+          "anyOf": [
+            {
+              "const": "as_budget_allows",
+              "type": "string"
+            },
+            {
+              "type": "integer"
+            }
+          ],
+          "title": "Get Citations For Included"
+        },
+        "notice_sweep_queries": {
+          "maximum": 3,
+          "minimum": 1,
+          "title": "Notice Sweep Queries",
+          "type": "integer"
+        },
+        "notice_terms": {
+          "items": {
+            "minLength": 1,
+            "type": "string"
+          },
+          "minItems": 1,
+          "title": "Notice Terms",
+          "type": "array"
+        }
+      },
+      "required": [
+        "notice_sweep_queries",
+        "notice_terms",
+        "check_preprints",
+        "get_citations_for_included"
+      ],
+      "title": "StatusSettings",
+      "type": "object"
+    }
+  },
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "properties": {
+    "approved_queries": {
+      "items": {
+        "$ref": "#/$defs/Query"
+      },
+      "title": "Approved Queries",
+      "type": "array"
+    },
+    "budget": {
+      "$ref": "#/$defs/BudgetState"
+    },
+    "chase": {
+      "$ref": "#/$defs/ChaseSettings"
+    },
+    "criteria_version": {
+      "minimum": 1,
+      "title": "Criteria Version",
+      "type": "integer"
+    },
+    "status": {
+      "$ref": "#/$defs/StatusSettings"
+    },
+    "turn": {
+      "minimum": 1,
+      "title": "Turn",
+      "type": "integer"
+    }
+  },
+  "required": [
+    "turn",
+    "criteria_version",
+    "budget",
+    "approved_queries",
+    "chase",
+    "status"
+  ],
+  "title": "RetrievalInput",
+  "type": "object"
+}

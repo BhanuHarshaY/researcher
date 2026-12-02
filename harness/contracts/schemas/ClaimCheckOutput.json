@@ -1,0 +1,218 @@
+{
+  "$defs": {
+    "ClaimCheckResult": {
+      "additionalProperties": false,
+      "properties": {
+        "compared_with": {
+          "default": [],
+          "items": {
+            "minLength": 1,
+            "pattern": "^\\S+$",
+            "type": "string"
+          },
+          "title": "Compared With",
+          "type": "array"
+        },
+        "correct_id": {
+          "anyOf": [
+            {
+              "minLength": 1,
+              "pattern": "^\\S+$",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Correct Id"
+        },
+        "rationale": {
+          "default": "",
+          "title": "Rationale",
+          "type": "string"
+        },
+        "verdict": {
+          "enum": [
+            "supported",
+            "unsupported",
+            "misattributed",
+            "not_a_claim"
+          ],
+          "title": "Verdict",
+          "type": "string"
+        }
+      },
+      "required": [
+        "verdict"
+      ],
+      "title": "ClaimCheckResult",
+      "type": "object"
+    },
+    "ClaimEvidence": {
+      "additionalProperties": false,
+      "properties": {
+        "paper_id": {
+          "minLength": 1,
+          "pattern": "^\\S+$",
+          "title": "Paper Id",
+          "type": "string"
+        },
+        "pid": {
+          "anyOf": [
+            {
+              "pattern": "^\\S+#p\\d+$",
+              "type": "string"
+            },
+            {
+              "const": "snippet",
+              "type": "string"
+            }
+          ],
+          "title": "Pid"
+        },
+        "text": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "the linked text the drafter used",
+          "title": "Text"
+        }
+      },
+      "required": [
+        "paper_id",
+        "pid"
+      ],
+      "title": "ClaimEvidence",
+      "type": "object"
+    },
+    "SectionClaim": {
+      "additionalProperties": false,
+      "description": "A claim inside a per-section batch; it may leave section_id to the batch.",
+      "properties": {
+        "check": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/ClaimCheckResult"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "cited_ids": {
+          "items": {
+            "minLength": 1,
+            "pattern": "^\\S+$",
+            "type": "string"
+          },
+          "title": "Cited Ids",
+          "type": "array"
+        },
+        "evidence": {
+          "items": {
+            "$ref": "#/$defs/ClaimEvidence"
+          },
+          "title": "Evidence",
+          "type": "array"
+        },
+        "id": {
+          "pattern": "^S\\d+-c\\d+$",
+          "title": "Id",
+          "type": "string"
+        },
+        "note": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Note"
+        },
+        "outcome": {
+          "anyOf": [
+            {
+              "enum": [
+                "kept",
+                "rewritten",
+                "removed"
+              ],
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Outcome"
+        },
+        "revision": {
+          "default": 0,
+          "minimum": 0,
+          "title": "Revision",
+          "type": "integer"
+        },
+        "section_id": {
+          "anyOf": [
+            {
+              "pattern": "^S\\d+$",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Section Id"
+        },
+        "sentence": {
+          "minLength": 1,
+          "title": "Sentence",
+          "type": "string"
+        }
+      },
+      "required": [
+        "id",
+        "sentence",
+        "cited_ids",
+        "evidence"
+      ],
+      "title": "SectionClaim",
+      "type": "object"
+    }
+  },
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "description": "The claims of one section after the claim checker. A claim may omit\nsection_id; it belongs to the batch's section.",
+  "properties": {
+    "claims": {
+      "items": {
+        "$ref": "#/$defs/SectionClaim"
+      },
+      "title": "Claims",
+      "type": "array"
+    },
+    "section_id": {
+      "pattern": "^S\\d+$",
+      "title": "Section Id",
+      "type": "string"
+    }
+  },
+  "required": [
+    "section_id",
+    "claims"
+  ],
+  "title": "ClaimCheckOutput",
+  "type": "object"
+}

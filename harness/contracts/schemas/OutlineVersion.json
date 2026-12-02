@@ -1,0 +1,106 @@
+{
+  "$defs": {
+    "OutlineSection": {
+      "additionalProperties": false,
+      "properties": {
+        "order": {
+          "minimum": 1,
+          "title": "Order",
+          "type": "integer"
+        },
+        "papers": {
+          "default": [],
+          "items": {
+            "minLength": 1,
+            "pattern": "^\\S+$",
+            "type": "string"
+          },
+          "title": "Papers",
+          "type": "array"
+        },
+        "section_id": {
+          "pattern": "^S\\d+$",
+          "title": "Section Id",
+          "type": "string"
+        },
+        "title": {
+          "minLength": 1,
+          "title": "Title",
+          "type": "string"
+        }
+      },
+      "required": [
+        "section_id",
+        "title",
+        "order"
+      ],
+      "title": "OutlineSection",
+      "type": "object"
+    }
+  },
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "properties": {
+    "approved_by": {
+      "anyOf": [
+        {
+          "pattern": "^gpaper_set-t\\d+-r\\d+$",
+          "type": "string"
+        },
+        {
+          "type": "integer"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "description": "paper-set gate id, or the log seq of the chat message",
+      "title": "Approved By"
+    },
+    "not_discussed": {
+      "default": [],
+      "items": {
+        "minLength": 1,
+        "pattern": "^\\S+$",
+        "type": "string"
+      },
+      "title": "Not Discussed",
+      "type": "array"
+    },
+    "paper_set_version": {
+      "minimum": 1,
+      "title": "Paper Set Version",
+      "type": "integer"
+    },
+    "sections": {
+      "items": {
+        "$ref": "#/$defs/OutlineSection"
+      },
+      "title": "Sections",
+      "type": "array"
+    },
+    "source": {
+      "enum": [
+        "agent",
+        "gate",
+        "chat"
+      ],
+      "title": "Source",
+      "type": "string"
+    },
+    "version": {
+      "minimum": 1,
+      "title": "Version",
+      "type": "integer"
+    }
+  },
+  "required": [
+    "version",
+    "paper_set_version",
+    "sections",
+    "source"
+  ],
+  "title": "OutlineVersion",
+  "type": "object"
+}

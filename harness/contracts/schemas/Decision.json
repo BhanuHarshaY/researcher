@@ -1,0 +1,220 @@
+{
+  "$defs": {
+    "Votes": {
+      "additionalProperties": false,
+      "properties": {
+        "A": {
+          "enum": [
+            "include",
+            "exclude",
+            "unsure"
+          ],
+          "title": "A",
+          "type": "string"
+        },
+        "B": {
+          "enum": [
+            "include",
+            "exclude",
+            "unsure"
+          ],
+          "title": "B",
+          "type": "string"
+        },
+        "C": {
+          "enum": [
+            "include",
+            "exclude",
+            "unsure"
+          ],
+          "title": "C",
+          "type": "string"
+        }
+      },
+      "required": [
+        "A",
+        "B",
+        "C"
+      ],
+      "title": "Votes",
+      "type": "object"
+    }
+  },
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "description": "Append-only. The latest decision per paper and criteria version wins.",
+  "properties": {
+    "actor": {
+      "enum": [
+        "screener:A",
+        "screener:B",
+        "screener:C",
+        "resolver",
+        "combiner",
+        "status",
+        "carried",
+        "user"
+      ],
+      "title": "Actor",
+      "type": "string"
+    },
+    "basis": {
+      "anyOf": [
+        {
+          "enum": [
+            "title",
+            "snippet",
+            "full"
+          ],
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Basis"
+    },
+    "carried_from": {
+      "anyOf": [
+        {
+          "pattern": "^D\\d+$",
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Carried From"
+    },
+    "category_id": {
+      "anyOf": [
+        {
+          "pattern": "^K\\d+$",
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Category Id"
+    },
+    "criteria_version": {
+      "minimum": 1,
+      "title": "Criteria Version",
+      "type": "integer"
+    },
+    "criterion_id": {
+      "anyOf": [
+        {
+          "pattern": "^C\\d+$",
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Criterion Id"
+    },
+    "id": {
+      "pattern": "^D\\d+$",
+      "title": "Id",
+      "type": "string"
+    },
+    "paper_id": {
+      "minLength": 1,
+      "pattern": "^\\S+$",
+      "title": "Paper Id",
+      "type": "string"
+    },
+    "quote": {
+      "anyOf": [
+        {
+          "minLength": 1,
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Quote"
+    },
+    "quote_verified": {
+      "default": false,
+      "title": "Quote Verified",
+      "type": "boolean"
+    },
+    "rationale": {
+      "anyOf": [
+        {
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Rationale"
+    },
+    "reason": {
+      "anyOf": [
+        {
+          "const": "budget_exhausted",
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "description": "set by code when no screener verdict decided the paper; 'budget_exhausted': the turn's tool budget ran out before screening finished",
+      "title": "Reason"
+    },
+    "supersedes": {
+      "anyOf": [
+        {
+          "pattern": "^D\\d+$",
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Supersedes"
+    },
+    "verdict": {
+      "enum": [
+        "include",
+        "exclude",
+        "unsure"
+      ],
+      "title": "Verdict",
+      "type": "string"
+    },
+    "votes": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/Votes"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null
+    }
+  },
+  "required": [
+    "id",
+    "paper_id",
+    "criteria_version",
+    "actor",
+    "verdict"
+  ],
+  "title": "Decision",
+  "type": "object"
+}
