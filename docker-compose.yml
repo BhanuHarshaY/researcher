@@ -7,6 +7,8 @@ services:
         required: false
     environment:
       LANGSMITH_TRACING: "false"   # no LangSmith trace uploads from LangGraph (overrides .env)
+    ports:
+      - "8501:8501"            # Streamlit interface (harness/ui/app.py); used with --service-ports
     stdin_open: true   # human mode reads typed input
     tty: true
     working_dir: /app
