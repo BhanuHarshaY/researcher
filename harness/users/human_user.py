@@ -3,6 +3,9 @@
 Turn 1 automatically sends the case's fixed `initial_prompt` (printed so the
 person sees it), so turn 1 is identical across sim and human mode. From turn 2
 the person types. A message ends with an empty line. Type /done to finish.
+
+Gates (answer_gate) are shown as numbered menus (gate_menu.py). Answering a
+gate is not a turn.
 """
 from __future__ import annotations
 
@@ -10,6 +13,7 @@ import sys
 import textwrap
 
 from ..channel import DONE, User
+from .gate_menu import GateMenu
 
 RULE = "─" * 72
 
@@ -76,3 +80,17 @@ class HumanUser(User):
         if agent_message is not None:
             self._print(f"\n{RULE}\nAGENT:\n{RULE}\n{agent_message}\n{RULE}")
         self._print("\n[Maximum number of turns reached. Session finished.]")
+
+    # ---------- gates ----------
+    def _ask(self, prompt: str) -> str | None:
+        print(prompt, end="", file=self.out, flush=True)
+        line = self.inp.readline()
+        return None if line == "" else line.rstrip("\n")
+
+    def answer_gate(self, gate):
+        label = "PLAN (G1)" if gate.kind == "plan" else "PAPER SET AND OUTLINE (G2)"
+        self._print(f"\n{RULE}\nTHE AGENT NEEDS YOUR APPROVAL: {label}\n{RULE}\n{gate.text}\n{RULE}")
+        response = GateMenu(gate, ask=self._ask, say=self._print).run()
+        self._print(f"[{'approved' if response.action == 'approve' else f'{len(response.edits)} edit(s) sent'}"
+                    f" · agent is working...]")
+        return response

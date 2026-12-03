@@ -118,6 +118,19 @@ class Recorder:
             output_tokens=u.output_tokens,
         )
 
+    def gate_request(self, gate, turn: int) -> None:
+        """A gate shown to the user (DESIGN.md §3.1). Not a user turn."""
+        self.event("gate_request", turn=turn, gate_id=gate.gate_id, kind=gate.kind,
+                   gate=gate.model_dump(mode="json"))
+
+    def gate_response(self, response, turn: int, waited_s: float | None = None) -> None:
+        """The user's answer. latency_s is the responder's own measure (card or
+        menu shown to submit) when it has one, else the wall time waited."""
+        latency = response.latency_s if response.latency_s is not None else waited_s
+        self.event("gate_response", turn=turn, gate_id=response.gate_id, responder=response.responder,
+                   action=response.action, latency_s=None if latency is None else round(latency, 3),
+                   response=response.model_dump(mode="json"))
+
     def llm_usage(self, role: str, result, turn: int | None = None) -> None:
         """A `usage` event for a harness.llm client call, in the same shape as
         usage() above (which the baseline uses, unchanged), plus provider, node

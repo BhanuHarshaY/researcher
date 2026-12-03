@@ -11,8 +11,12 @@ baseline sends; messages.create() is used for both cases.
 Never sent: temperature, top_p, top_k (the API rejects sampling parameters),
 thinking or effort (OD7: API defaults; adaptive thinking and effort high on
 Sonnet 5.5), tool_choice, fallbacks. There is no thinking_level for this
-provider. The SDK's own retries are off (max_retries=0) so that every retry
-goes through RetryPolicy and is reported.
+provider. By default the SDK's own retries are off (max_retries=0) so that
+every retry goes through RetryPolicy and is reported.
+
+Two options let an existing caller keep its exact requests: cache=False
+leaves out cache_control, and sdk_max_retries keeps the SDK's retries (the
+simulated user uses both, so its requests match the stored baseline runs).
 """
 from __future__ import annotations
 
@@ -20,8 +24,7 @@ import anthropic
 
 from ..config import AGENT_MAX_TOKENS
 from .base import (
-    LLMClient, LLMRefusal, LLMTruncated, RetryableError, Usage, check_no_forbidden_fields,
-    validate_output,
+    LLMClient, Reply, RetryableError, Usage, check_no_forbidden_fields,
 )
 
 # 429 rate limit, 529 overloaded, 503 unavailable: worth waiting for.
@@ -31,11 +34,13 @@ RETRYABLE_STATUS = {429, 503, 529}
 class AnthropicClient(LLMClient):
     provider = "anthropic"
 
-    def __init__(self, model: str, max_tokens: int = AGENT_MAX_TOKENS, client=None, **kw):
+    def __init__(self, model: str, max_tokens: int = AGENT_MAX_TOKENS, client=None, cache: bool = True,
+                 sdk_max_retries: int = 0, **kw):
         if "thinking_level" in kw:
             raise TypeError("thinking_level is never applied to anthropic")
         super().__init__(model, max_tokens, **kw)
-        self.client = client or anthropic.Anthropic(max_retries=0)
+        self.cache = cache
+        self.client = client or anthropic.Anthropic(max_retries=sdk_max_retries)
 
     def request(self, system: str, messages: list[dict], schema=None) -> dict:
         req = dict(
@@ -43,8 +48,9 @@ class AnthropicClient(LLMClient):
             max_tokens=self.max_tokens,
             system=system,
             messages=messages,
-            cache_control={"type": "ephemeral"},
         )
+        if self.cache:
+            req["cache_control"] = {"type": "ephemeral"}
         if schema is not None:
             req["output_config"] = {"format": {"type": "json_schema",
                                                "schema": anthropic.transform_schema(schema)}}
@@ -60,12 +66,8 @@ class AnthropicClient(LLMClient):
                 raise RetryableError(f"anthropic {e.status_code}: {e.message}",
                                      retry_after=_retry_after(e)) from e
             raise
-        text = "".join(b.text for b in response.content if b.type == "text")
-        if response.stop_reason == "refusal":
-            raise LLMRefusal(f"{node}: refused ({getattr(response.stop_details, 'category', None)})")
-        if response.stop_reason == "max_tokens":
-            raise LLMTruncated(f"{node}: hit max_tokens ({self.max_tokens})")
-        parsed = validate_output(text, schema)
+        blocks = [b.text for b in response.content if b.type == "text"]
+        stop = {"refusal": "refusal", "max_tokens": "max_tokens"}.get(response.stop_reason, "ok")
         u = response.usage
         usage = Usage(
             provider=self.provider, model=self.model,
@@ -73,7 +75,8 @@ class AnthropicClient(LLMClient):
             cache_read_input_tokens=getattr(u, "cache_read_input_tokens", 0) or 0,
             cache_creation_input_tokens=getattr(u, "cache_creation_input_tokens", 0) or 0,
         )
-        return text, parsed, usage, response.stop_reason
+        return Reply(text="".join(blocks), usage=usage, stop_reason=response.stop_reason, stop=stop,
+                     blocks=blocks, raw=response)
 
 
 def _retry_after(e) -> float | None:

@@ -485,6 +485,8 @@ def response_errors(response: GateResponse, gate) -> list[str]:
     if response.action not in gate.allowed_actions:
         errors.append(f"action '{response.action}' isn't allowed")
     ids = {t: set(gate.item_ids(t)) for t in ("criterion", "category", "query", "paper", "section")}
+    if gate.kind == "paper_set":   # G2 has no category items: its categories are the papers' category_id
+        ids["category"] |= {p.category_id for p in gate.papers() if p.category_id}
     sections = set(ids["section"])
     included = {p.paper_id for p in gate.papers() if p.verdict == "include"} if gate.kind == "paper_set" else set()
     for e in response.edits:
