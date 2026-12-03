@@ -2,3 +2,5 @@ anthropic==2.8.0
 pyyaml==6.0.2
 pydantic==2.14.4
 jsonschema==4.26.0
+streamlit==1.68.0
+pandas==3.1.2
