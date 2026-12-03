@@ -1,0 +1,221 @@
+{
+  "$defs": {
+    "Category": {
+      "additionalProperties": false,
+      "properties": {
+        "id": {
+          "pattern": "^K\\d+$",
+          "title": "Id",
+          "type": "string"
+        },
+        "in_scope": {
+          "title": "In Scope",
+          "type": "boolean"
+        },
+        "label": {
+          "minLength": 1,
+          "title": "Label",
+          "type": "string"
+        }
+      },
+      "required": [
+        "id",
+        "label",
+        "in_scope"
+      ],
+      "title": "Category",
+      "type": "object"
+    },
+    "CriteriaDiff": {
+      "additionalProperties": false,
+      "description": "Criterion and category ids, computed by code.",
+      "properties": {
+        "added": {
+          "default": [],
+          "items": {
+            "anyOf": [
+              {
+                "pattern": "^C\\d+$",
+                "type": "string"
+              },
+              {
+                "pattern": "^K\\d+$",
+                "type": "string"
+              }
+            ]
+          },
+          "title": "Added",
+          "type": "array"
+        },
+        "changed": {
+          "default": [],
+          "items": {
+            "anyOf": [
+              {
+                "pattern": "^C\\d+$",
+                "type": "string"
+              },
+              {
+                "pattern": "^K\\d+$",
+                "type": "string"
+              }
+            ]
+          },
+          "title": "Changed",
+          "type": "array"
+        },
+        "removed": {
+          "default": [],
+          "items": {
+            "anyOf": [
+              {
+                "pattern": "^C\\d+$",
+                "type": "string"
+              },
+              {
+                "pattern": "^K\\d+$",
+                "type": "string"
+              }
+            ]
+          },
+          "title": "Removed",
+          "type": "array"
+        }
+      },
+      "title": "CriteriaDiff",
+      "type": "object"
+    },
+    "Criterion": {
+      "additionalProperties": false,
+      "properties": {
+        "checkable_at": {
+          "enum": [
+            "snippet",
+            "full"
+          ],
+          "title": "Checkable At",
+          "type": "string"
+        },
+        "field": {
+          "enum": [
+            "design",
+            "population",
+            "intervention",
+            "comparator",
+            "outcome",
+            "date",
+            "status",
+            "scope",
+            "other"
+          ],
+          "title": "Field",
+          "type": "string"
+        },
+        "id": {
+          "pattern": "^C\\d+$",
+          "title": "Id",
+          "type": "string"
+        },
+        "kind": {
+          "enum": [
+            "include",
+            "exclude"
+          ],
+          "title": "Kind",
+          "type": "string"
+        },
+        "text": {
+          "minLength": 1,
+          "title": "Text",
+          "type": "string"
+        }
+      },
+      "required": [
+        "id",
+        "kind",
+        "field",
+        "text",
+        "checkable_at"
+      ],
+      "title": "Criterion",
+      "type": "object"
+    }
+  },
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "properties": {
+    "approved_by": {
+      "anyOf": [
+        {
+          "pattern": "^g(plan|paper_set)-t\\d+-r\\d+$",
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Approved By"
+    },
+    "categories": {
+      "default": [],
+      "items": {
+        "$ref": "#/$defs/Category"
+      },
+      "title": "Categories",
+      "type": "array"
+    },
+    "created_turn": {
+      "minimum": 1,
+      "title": "Created Turn",
+      "type": "integer"
+    },
+    "criteria": {
+      "items": {
+        "$ref": "#/$defs/Criterion"
+      },
+      "minItems": 1,
+      "title": "Criteria",
+      "type": "array"
+    },
+    "diff": {
+      "$ref": "#/$defs/CriteriaDiff",
+      "default": {
+        "added": [],
+        "changed": [],
+        "removed": []
+      }
+    },
+    "parent": {
+      "anyOf": [
+        {
+          "type": "integer"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Parent"
+    },
+    "source_seq": {
+      "description": "log seq of the user message or gate response it came from",
+      "minimum": 0,
+      "title": "Source Seq",
+      "type": "integer"
+    },
+    "version": {
+      "minimum": 1,
+      "title": "Version",
+      "type": "integer"
+    }
+  },
+  "required": [
+    "version",
+    "criteria",
+    "created_turn",
+    "source_seq"
+  ],
+  "title": "CriteriaVersion",
+  "type": "object"
+}

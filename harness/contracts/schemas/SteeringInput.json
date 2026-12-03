@@ -1,0 +1,169 @@
+{
+  "$defs": {
+    "CriteriaChange": {
+      "additionalProperties": false,
+      "description": "The criteria change steering acts on, with the full new criteria.",
+      "properties": {
+        "added": {
+          "default": [],
+          "items": {
+            "$ref": "#/$defs/Criterion"
+          },
+          "title": "Added",
+          "type": "array"
+        },
+        "changed": {
+          "default": [],
+          "items": {
+            "$ref": "#/$defs/Criterion"
+          },
+          "title": "Changed",
+          "type": "array"
+        },
+        "removed": {
+          "default": [],
+          "items": {
+            "anyOf": [
+              {
+                "pattern": "^C\\d+$",
+                "type": "string"
+              },
+              {
+                "pattern": "^K\\d+$",
+                "type": "string"
+              }
+            ]
+          },
+          "title": "Removed",
+          "type": "array"
+        }
+      },
+      "title": "CriteriaChange",
+      "type": "object"
+    },
+    "Criterion": {
+      "additionalProperties": false,
+      "properties": {
+        "checkable_at": {
+          "enum": [
+            "snippet",
+            "full"
+          ],
+          "title": "Checkable At",
+          "type": "string"
+        },
+        "field": {
+          "enum": [
+            "design",
+            "population",
+            "intervention",
+            "comparator",
+            "outcome",
+            "date",
+            "status",
+            "scope",
+            "other"
+          ],
+          "title": "Field",
+          "type": "string"
+        },
+        "id": {
+          "pattern": "^C\\d+$",
+          "title": "Id",
+          "type": "string"
+        },
+        "kind": {
+          "enum": [
+            "include",
+            "exclude"
+          ],
+          "title": "Kind",
+          "type": "string"
+        },
+        "text": {
+          "minLength": 1,
+          "title": "Text",
+          "type": "string"
+        }
+      },
+      "required": [
+        "id",
+        "kind",
+        "field",
+        "text",
+        "checkable_at"
+      ],
+      "title": "Criterion",
+      "type": "object"
+    },
+    "PriorExclusion": {
+      "additionalProperties": false,
+      "properties": {
+        "criterion_id": {
+          "pattern": "^C\\d+$",
+          "title": "Criterion Id",
+          "type": "string"
+        },
+        "paper_id": {
+          "minLength": 1,
+          "pattern": "^\\S+$",
+          "title": "Paper Id",
+          "type": "string"
+        }
+      },
+      "required": [
+        "paper_id",
+        "criterion_id"
+      ],
+      "title": "PriorExclusion",
+      "type": "object"
+    }
+  },
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "properties": {
+    "diff": {
+      "$ref": "#/$defs/CriteriaChange"
+    },
+    "from_version": {
+      "minimum": 1,
+      "title": "From Version",
+      "type": "integer"
+    },
+    "prior_excluded": {
+      "items": {
+        "$ref": "#/$defs/PriorExclusion"
+      },
+      "title": "Prior Excluded",
+      "type": "array"
+    },
+    "prior_included": {
+      "items": {
+        "minLength": 1,
+        "pattern": "^\\S+$",
+        "type": "string"
+      },
+      "title": "Prior Included",
+      "type": "array"
+    },
+    "to_version": {
+      "minimum": 2,
+      "title": "To Version",
+      "type": "integer"
+    },
+    "user_asked_for_missed_papers": {
+      "title": "User Asked For Missed Papers",
+      "type": "boolean"
+    }
+  },
+  "required": [
+    "from_version",
+    "to_version",
+    "diff",
+    "user_asked_for_missed_papers",
+    "prior_included",
+    "prior_excluded"
+  ],
+  "title": "SteeringInput",
+  "type": "object"
+}

@@ -1,0 +1,186 @@
+{
+  "$defs": {
+    "ClaimCheckResult": {
+      "additionalProperties": false,
+      "properties": {
+        "compared_with": {
+          "default": [],
+          "items": {
+            "minLength": 1,
+            "pattern": "^\\S+$",
+            "type": "string"
+          },
+          "title": "Compared With",
+          "type": "array"
+        },
+        "correct_id": {
+          "anyOf": [
+            {
+              "minLength": 1,
+              "pattern": "^\\S+$",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Correct Id"
+        },
+        "rationale": {
+          "default": "",
+          "title": "Rationale",
+          "type": "string"
+        },
+        "verdict": {
+          "enum": [
+            "supported",
+            "unsupported",
+            "misattributed",
+            "not_a_claim"
+          ],
+          "title": "Verdict",
+          "type": "string"
+        }
+      },
+      "required": [
+        "verdict"
+      ],
+      "title": "ClaimCheckResult",
+      "type": "object"
+    },
+    "ClaimEvidence": {
+      "additionalProperties": false,
+      "properties": {
+        "paper_id": {
+          "minLength": 1,
+          "pattern": "^\\S+$",
+          "title": "Paper Id",
+          "type": "string"
+        },
+        "pid": {
+          "anyOf": [
+            {
+              "pattern": "^\\S+#p\\d+$",
+              "type": "string"
+            },
+            {
+              "const": "snippet",
+              "type": "string"
+            }
+          ],
+          "title": "Pid"
+        },
+        "text": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "the linked text the drafter used",
+          "title": "Text"
+        }
+      },
+      "required": [
+        "paper_id",
+        "pid"
+      ],
+      "title": "ClaimEvidence",
+      "type": "object"
+    }
+  },
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "properties": {
+    "check": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/ClaimCheckResult"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null
+    },
+    "cited_ids": {
+      "items": {
+        "minLength": 1,
+        "pattern": "^\\S+$",
+        "type": "string"
+      },
+      "title": "Cited Ids",
+      "type": "array"
+    },
+    "evidence": {
+      "items": {
+        "$ref": "#/$defs/ClaimEvidence"
+      },
+      "title": "Evidence",
+      "type": "array"
+    },
+    "id": {
+      "pattern": "^S\\d+-c\\d+$",
+      "title": "Id",
+      "type": "string"
+    },
+    "note": {
+      "anyOf": [
+        {
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Note"
+    },
+    "outcome": {
+      "anyOf": [
+        {
+          "enum": [
+            "kept",
+            "rewritten",
+            "removed"
+          ],
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Outcome"
+    },
+    "revision": {
+      "default": 0,
+      "minimum": 0,
+      "title": "Revision",
+      "type": "integer"
+    },
+    "section_id": {
+      "pattern": "^S\\d+$",
+      "title": "Section Id",
+      "type": "string"
+    },
+    "sentence": {
+      "minLength": 1,
+      "title": "Sentence",
+      "type": "string"
+    }
+  },
+  "required": [
+    "id",
+    "section_id",
+    "sentence",
+    "cited_ids",
+    "evidence"
+  ],
+  "title": "Claim",
+  "type": "object"
+}

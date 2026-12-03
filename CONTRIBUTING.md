@@ -56,12 +56,16 @@ Use the part of the repo you changed:
 |---|---|
 | `harness` | `run.py`, `channel.py`, `recorder.py`, `config.py` |
 | `agents` | `harness/agents/` (baseline and proposed) |
+| `contracts` | `harness/contracts/` (shared models and their JSON Schemas) |
+| `llm` | `harness/llm/` (LLM client interface and the `anthropic`, `gemini`, `ollama` and `fake` clients) |
+| `ui` | `harness/ui/` (Streamlit interface) |
 | `users` | `harness/users/` (sim user and human user) |
 | `tools` | `harness/tools/mock_search.py` |
 | `metrics` | `harness/metrics/` |
 | `survey` | `harness/survey/` |
 | `corpus` | `corpus_tools/` |
 | `case1`, `case2`, `case3`, `toy` | Everything inside one case folder, plus its runs |
+| `dev1`, `dev2`, `dev3` | Everything inside one development case folder (DESIGN.md §7.4), plus its runs: `dev1` is the first dev case (school meal nudges), `dev2` and `dev3` are for dev cases added later |
 | `shared` | `shared/` |
 | `docker` | `Dockerfile`, `docker-compose.yml` |
 | `config` | `config/models.yaml`, `.env.example` |

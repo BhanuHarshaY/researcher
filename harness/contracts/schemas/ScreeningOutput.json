@@ -1,0 +1,111 @@
+{
+  "$defs": {
+    "ScreenerVerdict": {
+      "additionalProperties": false,
+      "description": "One screener's proposal for one paper (an LLM output). Code adds the\ndecision id, version, actor and quote_verified when it logs a Decision.",
+      "properties": {
+        "basis": {
+          "enum": [
+            "title",
+            "snippet",
+            "full"
+          ],
+          "title": "Basis",
+          "type": "string"
+        },
+        "category_id": {
+          "anyOf": [
+            {
+              "pattern": "^K\\d+$",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Category Id"
+        },
+        "criterion_id": {
+          "anyOf": [
+            {
+              "pattern": "^C\\d+$",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Criterion Id"
+        },
+        "paper_id": {
+          "minLength": 1,
+          "pattern": "^\\S+$",
+          "title": "Paper Id",
+          "type": "string"
+        },
+        "quote": {
+          "minLength": 1,
+          "title": "Quote",
+          "type": "string"
+        },
+        "rationale": {
+          "minLength": 1,
+          "title": "Rationale",
+          "type": "string"
+        },
+        "verdict": {
+          "enum": [
+            "include",
+            "exclude",
+            "unsure"
+          ],
+          "title": "Verdict",
+          "type": "string"
+        }
+      },
+      "required": [
+        "paper_id",
+        "verdict",
+        "quote",
+        "basis",
+        "rationale"
+      ],
+      "title": "ScreenerVerdict",
+      "type": "object"
+    }
+  },
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "properties": {
+    "batch_id": {
+      "pattern": "^t\\d+-b\\d+$",
+      "title": "Batch Id",
+      "type": "string"
+    },
+    "decisions": {
+      "items": {
+        "$ref": "#/$defs/ScreenerVerdict"
+      },
+      "title": "Decisions",
+      "type": "array"
+    },
+    "screener": {
+      "enum": [
+        "A",
+        "B",
+        "C"
+      ],
+      "title": "Screener",
+      "type": "string"
+    }
+  },
+  "required": [
+    "batch_id",
+    "screener",
+    "decisions"
+  ],
+  "title": "ScreeningOutput",
+  "type": "object"
+}

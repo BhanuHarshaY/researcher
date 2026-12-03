@@ -1,0 +1,271 @@
+{
+  "$defs": {
+    "Category": {
+      "additionalProperties": false,
+      "properties": {
+        "id": {
+          "pattern": "^K\\d+$",
+          "title": "Id",
+          "type": "string"
+        },
+        "in_scope": {
+          "title": "In Scope",
+          "type": "boolean"
+        },
+        "label": {
+          "minLength": 1,
+          "title": "Label",
+          "type": "string"
+        }
+      },
+      "required": [
+        "id",
+        "label",
+        "in_scope"
+      ],
+      "title": "Category",
+      "type": "object"
+    },
+    "CriteriaSet": {
+      "additionalProperties": false,
+      "description": "The criteria and categories of one version, as screeners see them.",
+      "properties": {
+        "categories": {
+          "default": [],
+          "items": {
+            "$ref": "#/$defs/Category"
+          },
+          "title": "Categories",
+          "type": "array"
+        },
+        "criteria": {
+          "items": {
+            "$ref": "#/$defs/Criterion"
+          },
+          "minItems": 1,
+          "title": "Criteria",
+          "type": "array"
+        },
+        "version": {
+          "minimum": 1,
+          "title": "Version",
+          "type": "integer"
+        }
+      },
+      "required": [
+        "version",
+        "criteria"
+      ],
+      "title": "CriteriaSet",
+      "type": "object"
+    },
+    "Criterion": {
+      "additionalProperties": false,
+      "properties": {
+        "checkable_at": {
+          "enum": [
+            "snippet",
+            "full"
+          ],
+          "title": "Checkable At",
+          "type": "string"
+        },
+        "field": {
+          "enum": [
+            "design",
+            "population",
+            "intervention",
+            "comparator",
+            "outcome",
+            "date",
+            "status",
+            "scope",
+            "other"
+          ],
+          "title": "Field",
+          "type": "string"
+        },
+        "id": {
+          "pattern": "^C\\d+$",
+          "title": "Id",
+          "type": "string"
+        },
+        "kind": {
+          "enum": [
+            "include",
+            "exclude"
+          ],
+          "title": "Kind",
+          "type": "string"
+        },
+        "text": {
+          "minLength": 1,
+          "title": "Text",
+          "type": "string"
+        }
+      },
+      "required": [
+        "id",
+        "kind",
+        "field",
+        "text",
+        "checkable_at"
+      ],
+      "title": "Criterion",
+      "type": "object"
+    },
+    "Passage": {
+      "additionalProperties": false,
+      "properties": {
+        "pid": {
+          "pattern": "^\\S+#p\\d+$",
+          "title": "Pid",
+          "type": "string"
+        },
+        "section": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Section"
+        },
+        "text": {
+          "minLength": 1,
+          "title": "Text",
+          "type": "string"
+        }
+      },
+      "required": [
+        "pid",
+        "text"
+      ],
+      "title": "Passage",
+      "type": "object"
+    },
+    "ScreeningCandidate": {
+      "additionalProperties": false,
+      "properties": {
+        "abstract": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Abstract"
+        },
+        "id": {
+          "minLength": 1,
+          "pattern": "^\\S+$",
+          "title": "Id",
+          "type": "string"
+        },
+        "passages": {
+          "anyOf": [
+            {
+              "items": {
+                "$ref": "#/$defs/Passage"
+              },
+              "type": "array"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Passages"
+        },
+        "seen_level": {
+          "enum": [
+            "title",
+            "snippet",
+            "full"
+          ],
+          "title": "Seen Level",
+          "type": "string"
+        },
+        "snippet": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Snippet"
+        },
+        "title": {
+          "minLength": 1,
+          "title": "Title",
+          "type": "string"
+        },
+        "year": {
+          "anyOf": [
+            {
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Year"
+        }
+      },
+      "required": [
+        "id",
+        "seen_level",
+        "title"
+      ],
+      "title": "ScreeningCandidate",
+      "type": "object"
+    }
+  },
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "properties": {
+    "batch_id": {
+      "pattern": "^t\\d+-b\\d+$",
+      "title": "Batch Id",
+      "type": "string"
+    },
+    "candidates": {
+      "items": {
+        "$ref": "#/$defs/ScreeningCandidate"
+      },
+      "minItems": 1,
+      "title": "Candidates",
+      "type": "array"
+    },
+    "criteria": {
+      "$ref": "#/$defs/CriteriaSet"
+    },
+    "screener": {
+      "enum": [
+        "A",
+        "B",
+        "C"
+      ],
+      "title": "Screener",
+      "type": "string"
+    }
+  },
+  "required": [
+    "batch_id",
+    "screener",
+    "criteria",
+    "candidates"
+  ],
+  "title": "ScreeningInput",
+  "type": "object"
+}

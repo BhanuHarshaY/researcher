@@ -1,0 +1,875 @@
+{
+  "$defs": {
+    "AddCriterion": {
+      "additionalProperties": false,
+      "properties": {
+        "op": {
+          "const": "add_criterion",
+          "title": "Op",
+          "type": "string"
+        },
+        "target": {
+          "default": null,
+          "title": "Target",
+          "type": "null"
+        },
+        "value": {
+          "$ref": "#/$defs/NewCriterionValue"
+        }
+      },
+      "required": [
+        "op",
+        "value"
+      ],
+      "title": "AddCriterion",
+      "type": "object"
+    },
+    "AddQuery": {
+      "additionalProperties": false,
+      "properties": {
+        "op": {
+          "const": "add_query",
+          "title": "Op",
+          "type": "string"
+        },
+        "target": {
+          "default": null,
+          "title": "Target",
+          "type": "null"
+        },
+        "value": {
+          "$ref": "#/$defs/NewQueryValue"
+        }
+      },
+      "required": [
+        "op",
+        "value"
+      ],
+      "title": "AddQuery",
+      "type": "object"
+    },
+    "AddSection": {
+      "additionalProperties": false,
+      "properties": {
+        "op": {
+          "const": "add_section",
+          "title": "Op",
+          "type": "string"
+        },
+        "target": {
+          "description": "the new section's id",
+          "pattern": "^S\\d+$",
+          "title": "Target",
+          "type": "string"
+        },
+        "value": {
+          "$ref": "#/$defs/NewSectionValue"
+        }
+      },
+      "required": [
+        "op",
+        "target",
+        "value"
+      ],
+      "title": "AddSection",
+      "type": "object"
+    },
+    "AssignSection": {
+      "additionalProperties": false,
+      "properties": {
+        "op": {
+          "const": "assign_section",
+          "title": "Op",
+          "type": "string"
+        },
+        "target": {
+          "minLength": 1,
+          "pattern": "^\\S+$",
+          "title": "Target",
+          "type": "string"
+        },
+        "value": {
+          "$ref": "#/$defs/AssignValue"
+        }
+      },
+      "required": [
+        "op",
+        "target",
+        "value"
+      ],
+      "title": "AssignSection",
+      "type": "object"
+    },
+    "AssignValue": {
+      "additionalProperties": false,
+      "properties": {
+        "section_id": {
+          "anyOf": [
+            {
+              "pattern": "^S\\d+$",
+              "type": "string"
+            },
+            {
+              "const": "not_discussed",
+              "type": "string"
+            }
+          ],
+          "title": "Section Id"
+        }
+      },
+      "required": [
+        "section_id"
+      ],
+      "title": "AssignValue",
+      "type": "object"
+    },
+    "EditCriterion": {
+      "additionalProperties": false,
+      "properties": {
+        "op": {
+          "const": "edit_criterion",
+          "title": "Op",
+          "type": "string"
+        },
+        "target": {
+          "pattern": "^C\\d+$",
+          "title": "Target",
+          "type": "string"
+        },
+        "value": {
+          "$ref": "#/$defs/EditCriterionValue"
+        }
+      },
+      "required": [
+        "op",
+        "target",
+        "value"
+      ],
+      "title": "EditCriterion",
+      "type": "object"
+    },
+    "EditCriterionValue": {
+      "additionalProperties": false,
+      "properties": {
+        "checkable_at": {
+          "anyOf": [
+            {
+              "enum": [
+                "snippet",
+                "full"
+              ],
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Checkable At"
+        },
+        "field": {
+          "anyOf": [
+            {
+              "enum": [
+                "design",
+                "population",
+                "intervention",
+                "comparator",
+                "outcome",
+                "date",
+                "status",
+                "scope",
+                "other"
+              ],
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Field"
+        },
+        "kind": {
+          "anyOf": [
+            {
+              "enum": [
+                "include",
+                "exclude"
+              ],
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Kind"
+        },
+        "text": {
+          "anyOf": [
+            {
+              "minLength": 1,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Text"
+        }
+      },
+      "title": "EditCriterionValue",
+      "type": "object"
+    },
+    "EditQuery": {
+      "additionalProperties": false,
+      "properties": {
+        "op": {
+          "const": "edit_query",
+          "title": "Op",
+          "type": "string"
+        },
+        "target": {
+          "pattern": "^Q\\d+$",
+          "title": "Target",
+          "type": "string"
+        },
+        "value": {
+          "$ref": "#/$defs/EditQueryValue"
+        }
+      },
+      "required": [
+        "op",
+        "target",
+        "value"
+      ],
+      "title": "EditQuery",
+      "type": "object"
+    },
+    "EditQueryValue": {
+      "additionalProperties": false,
+      "properties": {
+        "limit": {
+          "anyOf": [
+            {
+              "maximum": 50,
+              "minimum": 1,
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Limit"
+        },
+        "text": {
+          "anyOf": [
+            {
+              "minLength": 1,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Text"
+        },
+        "year_from": {
+          "anyOf": [
+            {
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Year From"
+        }
+      },
+      "title": "EditQueryValue",
+      "type": "object"
+    },
+    "ExpectPaper": {
+      "additionalProperties": false,
+      "properties": {
+        "op": {
+          "const": "expect_paper",
+          "title": "Op",
+          "type": "string"
+        },
+        "target": {
+          "default": null,
+          "title": "Target",
+          "type": "null"
+        },
+        "value": {
+          "$ref": "#/$defs/ExpectPaperValue"
+        }
+      },
+      "required": [
+        "op",
+        "value"
+      ],
+      "title": "ExpectPaper",
+      "type": "object"
+    },
+    "ExpectPaperValue": {
+      "additionalProperties": false,
+      "properties": {
+        "author": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Author"
+        },
+        "title": {
+          "minLength": 1,
+          "title": "Title",
+          "type": "string"
+        },
+        "year": {
+          "anyOf": [
+            {
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Year"
+        }
+      },
+      "required": [
+        "title"
+      ],
+      "title": "ExpectPaperValue",
+      "type": "object"
+    },
+    "Move": {
+      "additionalProperties": false,
+      "properties": {
+        "op": {
+          "const": "move",
+          "title": "Op",
+          "type": "string"
+        },
+        "target": {
+          "minLength": 1,
+          "pattern": "^\\S+$",
+          "title": "Target",
+          "type": "string"
+        },
+        "value": {
+          "$ref": "#/$defs/MoveValue"
+        }
+      },
+      "required": [
+        "op",
+        "target",
+        "value"
+      ],
+      "title": "Move",
+      "type": "object"
+    },
+    "MoveValue": {
+      "additionalProperties": false,
+      "properties": {
+        "criterion_id": {
+          "anyOf": [
+            {
+              "pattern": "^C\\d+$",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Criterion Id"
+        },
+        "section_id": {
+          "anyOf": [
+            {
+              "pattern": "^S\\d+$",
+              "type": "string"
+            },
+            {
+              "const": "not_discussed",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Section Id"
+        },
+        "to": {
+          "enum": [
+            "include",
+            "exclude",
+            "unsure"
+          ],
+          "title": "To",
+          "type": "string"
+        }
+      },
+      "required": [
+        "to"
+      ],
+      "title": "MoveValue",
+      "type": "object"
+    },
+    "NewCriterionValue": {
+      "additionalProperties": false,
+      "properties": {
+        "checkable_at": {
+          "enum": [
+            "snippet",
+            "full"
+          ],
+          "title": "Checkable At",
+          "type": "string"
+        },
+        "field": {
+          "enum": [
+            "design",
+            "population",
+            "intervention",
+            "comparator",
+            "outcome",
+            "date",
+            "status",
+            "scope",
+            "other"
+          ],
+          "title": "Field",
+          "type": "string"
+        },
+        "kind": {
+          "enum": [
+            "include",
+            "exclude"
+          ],
+          "title": "Kind",
+          "type": "string"
+        },
+        "text": {
+          "minLength": 1,
+          "title": "Text",
+          "type": "string"
+        }
+      },
+      "required": [
+        "kind",
+        "field",
+        "text",
+        "checkable_at"
+      ],
+      "title": "NewCriterionValue",
+      "type": "object"
+    },
+    "NewQueryValue": {
+      "additionalProperties": false,
+      "properties": {
+        "limit": {
+          "default": 50,
+          "maximum": 50,
+          "minimum": 1,
+          "title": "Limit",
+          "type": "integer"
+        },
+        "purpose": {
+          "pattern": "^(facet:(design|population|intervention|comparator|outcome|date|status|scope|other)|re-search|status|expected-paper)$",
+          "title": "Purpose",
+          "type": "string"
+        },
+        "text": {
+          "minLength": 1,
+          "title": "Text",
+          "type": "string"
+        },
+        "year_from": {
+          "anyOf": [
+            {
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Year From"
+        }
+      },
+      "required": [
+        "text",
+        "purpose"
+      ],
+      "title": "NewQueryValue",
+      "type": "object"
+    },
+    "NewSectionValue": {
+      "additionalProperties": false,
+      "properties": {
+        "order": {
+          "anyOf": [
+            {
+              "minimum": 1,
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Order"
+        },
+        "title": {
+          "minLength": 1,
+          "title": "Title",
+          "type": "string"
+        }
+      },
+      "required": [
+        "title"
+      ],
+      "title": "NewSectionValue",
+      "type": "object"
+    },
+    "RemoveCriterion": {
+      "additionalProperties": false,
+      "properties": {
+        "op": {
+          "const": "remove_criterion",
+          "title": "Op",
+          "type": "string"
+        },
+        "target": {
+          "pattern": "^C\\d+$",
+          "title": "Target",
+          "type": "string"
+        },
+        "value": {
+          "default": null,
+          "title": "Value",
+          "type": "null"
+        }
+      },
+      "required": [
+        "op",
+        "target"
+      ],
+      "title": "RemoveCriterion",
+      "type": "object"
+    },
+    "RemoveQuery": {
+      "additionalProperties": false,
+      "properties": {
+        "op": {
+          "const": "remove_query",
+          "title": "Op",
+          "type": "string"
+        },
+        "target": {
+          "pattern": "^Q\\d+$",
+          "title": "Target",
+          "type": "string"
+        },
+        "value": {
+          "default": null,
+          "title": "Value",
+          "type": "null"
+        }
+      },
+      "required": [
+        "op",
+        "target"
+      ],
+      "title": "RemoveQuery",
+      "type": "object"
+    },
+    "RemoveSection": {
+      "additionalProperties": false,
+      "properties": {
+        "op": {
+          "const": "remove_section",
+          "title": "Op",
+          "type": "string"
+        },
+        "target": {
+          "pattern": "^S\\d+$",
+          "title": "Target",
+          "type": "string"
+        },
+        "value": {
+          "default": null,
+          "title": "Value",
+          "type": "null"
+        }
+      },
+      "required": [
+        "op",
+        "target"
+      ],
+      "title": "RemoveSection",
+      "type": "object"
+    },
+    "RenameSection": {
+      "additionalProperties": false,
+      "properties": {
+        "op": {
+          "const": "rename_section",
+          "title": "Op",
+          "type": "string"
+        },
+        "target": {
+          "pattern": "^S\\d+$",
+          "title": "Target",
+          "type": "string"
+        },
+        "value": {
+          "$ref": "#/$defs/TitleValue"
+        }
+      },
+      "required": [
+        "op",
+        "target",
+        "value"
+      ],
+      "title": "RenameSection",
+      "type": "object"
+    },
+    "ReorderSections": {
+      "additionalProperties": false,
+      "properties": {
+        "op": {
+          "const": "reorder_sections",
+          "title": "Op",
+          "type": "string"
+        },
+        "target": {
+          "default": null,
+          "title": "Target",
+          "type": "null"
+        },
+        "value": {
+          "$ref": "#/$defs/ReorderValue"
+        }
+      },
+      "required": [
+        "op",
+        "value"
+      ],
+      "title": "ReorderSections",
+      "type": "object"
+    },
+    "ReorderValue": {
+      "additionalProperties": false,
+      "properties": {
+        "order": {
+          "items": {
+            "pattern": "^S\\d+$",
+            "type": "string"
+          },
+          "minItems": 1,
+          "title": "Order",
+          "type": "array"
+        }
+      },
+      "required": [
+        "order"
+      ],
+      "title": "ReorderValue",
+      "type": "object"
+    },
+    "ScopeValue": {
+      "additionalProperties": false,
+      "properties": {
+        "in_scope": {
+          "title": "In Scope",
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "in_scope"
+      ],
+      "title": "ScopeValue",
+      "type": "object"
+    },
+    "SetScope": {
+      "additionalProperties": false,
+      "properties": {
+        "op": {
+          "const": "set_scope",
+          "title": "Op",
+          "type": "string"
+        },
+        "target": {
+          "pattern": "^K\\d+$",
+          "title": "Target",
+          "type": "string"
+        },
+        "value": {
+          "$ref": "#/$defs/ScopeValue"
+        }
+      },
+      "required": [
+        "op",
+        "target",
+        "value"
+      ],
+      "title": "SetScope",
+      "type": "object"
+    },
+    "TitleValue": {
+      "additionalProperties": false,
+      "properties": {
+        "title": {
+          "minLength": 1,
+          "title": "Title",
+          "type": "string"
+        }
+      },
+      "required": [
+        "title"
+      ],
+      "title": "TitleValue",
+      "type": "object"
+    }
+  },
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "properties": {
+    "action": {
+      "enum": [
+        "approve",
+        "edit"
+      ],
+      "title": "Action",
+      "type": "string"
+    },
+    "edits": {
+      "default": [],
+      "items": {
+        "discriminator": {
+          "mapping": {
+            "add_criterion": "#/$defs/AddCriterion",
+            "add_query": "#/$defs/AddQuery",
+            "add_section": "#/$defs/AddSection",
+            "assign_section": "#/$defs/AssignSection",
+            "edit_criterion": "#/$defs/EditCriterion",
+            "edit_query": "#/$defs/EditQuery",
+            "expect_paper": "#/$defs/ExpectPaper",
+            "move": "#/$defs/Move",
+            "remove_criterion": "#/$defs/RemoveCriterion",
+            "remove_query": "#/$defs/RemoveQuery",
+            "remove_section": "#/$defs/RemoveSection",
+            "rename_section": "#/$defs/RenameSection",
+            "reorder_sections": "#/$defs/ReorderSections",
+            "set_scope": "#/$defs/SetScope"
+          },
+          "propertyName": "op"
+        },
+        "oneOf": [
+          {
+            "$ref": "#/$defs/EditCriterion"
+          },
+          {
+            "$ref": "#/$defs/AddCriterion"
+          },
+          {
+            "$ref": "#/$defs/RemoveCriterion"
+          },
+          {
+            "$ref": "#/$defs/SetScope"
+          },
+          {
+            "$ref": "#/$defs/EditQuery"
+          },
+          {
+            "$ref": "#/$defs/AddQuery"
+          },
+          {
+            "$ref": "#/$defs/RemoveQuery"
+          },
+          {
+            "$ref": "#/$defs/Move"
+          },
+          {
+            "$ref": "#/$defs/ExpectPaper"
+          },
+          {
+            "$ref": "#/$defs/AddSection"
+          },
+          {
+            "$ref": "#/$defs/RenameSection"
+          },
+          {
+            "$ref": "#/$defs/RemoveSection"
+          },
+          {
+            "$ref": "#/$defs/ReorderSections"
+          },
+          {
+            "$ref": "#/$defs/AssignSection"
+          }
+        ]
+      },
+      "title": "Edits",
+      "type": "array"
+    },
+    "gate_id": {
+      "pattern": "^g(plan|paper_set)-t\\d+-r\\d+$",
+      "title": "Gate Id",
+      "type": "string"
+    },
+    "latency_s": {
+      "anyOf": [
+        {
+          "minimum": 0,
+          "type": "number"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Latency S"
+    },
+    "note": {
+      "default": "",
+      "description": "at most one sentence",
+      "title": "Note",
+      "type": "string"
+    },
+    "responder": {
+      "enum": [
+        "sim",
+        "human",
+        "auto"
+      ],
+      "title": "Responder",
+      "type": "string"
+    }
+  },
+  "required": [
+    "gate_id",
+    "action",
+    "responder"
+  ],
+  "title": "GateResponse",
+  "type": "object"
+}

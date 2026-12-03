@@ -1,0 +1,69 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "properties": {
+    "checked_turn": {
+      "minimum": 1,
+      "title": "Checked Turn",
+      "type": "integer"
+    },
+    "evidence_id": {
+      "anyOf": [
+        {
+          "minLength": 1,
+          "pattern": "^\\S+$",
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "description": "the notice or journal version",
+      "title": "Evidence Id"
+    },
+    "method": {
+      "anyOf": [
+        {
+          "enum": [
+            "notice_sweep",
+            "get_citations",
+            "title_search"
+          ],
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Method"
+    },
+    "paper_id": {
+      "minLength": 1,
+      "pattern": "^\\S+$",
+      "title": "Paper Id",
+      "type": "string"
+    },
+    "result": {
+      "enum": [
+        "no_notice_found",
+        "sweep_only",
+        "retraction",
+        "withdrawal",
+        "expression_of_concern",
+        "superseded",
+        "unchecked"
+      ],
+      "title": "Result",
+      "type": "string"
+    }
+  },
+  "required": [
+    "result",
+    "paper_id",
+    "checked_turn"
+  ],
+  "title": "StatusCheck",
+  "type": "object"
+}

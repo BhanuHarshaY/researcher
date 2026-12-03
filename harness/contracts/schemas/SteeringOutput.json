@@ -1,0 +1,157 @@
+{
+  "$defs": {
+    "SteeringChange": {
+      "additionalProperties": false,
+      "properties": {
+        "basis": {
+          "enum": [
+            "title",
+            "snippet",
+            "full"
+          ],
+          "title": "Basis",
+          "type": "string"
+        },
+        "criterion_id": {
+          "anyOf": [
+            {
+              "pattern": "^C\\d+$",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Criterion Id"
+        },
+        "paper_id": {
+          "minLength": 1,
+          "pattern": "^\\S+$",
+          "title": "Paper Id",
+          "type": "string"
+        },
+        "quote": {
+          "minLength": 1,
+          "title": "Quote",
+          "type": "string"
+        },
+        "rationale": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Rationale"
+        }
+      },
+      "required": [
+        "paper_id",
+        "quote",
+        "basis"
+      ],
+      "title": "SteeringChange",
+      "type": "object"
+    }
+  },
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "properties": {
+    "added": {
+      "default": [],
+      "items": {
+        "minLength": 1,
+        "pattern": "^\\S+$",
+        "type": "string"
+      },
+      "title": "Added",
+      "type": "array"
+    },
+    "carried": {
+      "items": {
+        "minLength": 1,
+        "pattern": "^\\S+$",
+        "type": "string"
+      },
+      "title": "Carried",
+      "type": "array"
+    },
+    "dropped": {
+      "items": {
+        "$ref": "#/$defs/SteeringChange"
+      },
+      "title": "Dropped",
+      "type": "array"
+    },
+    "from_version": {
+      "minimum": 1,
+      "title": "From Version",
+      "type": "integer"
+    },
+    "kept": {
+      "items": {
+        "minLength": 1,
+        "pattern": "^\\S+$",
+        "type": "string"
+      },
+      "title": "Kept",
+      "type": "array"
+    },
+    "re_search": {
+      "title": "Re Search",
+      "type": "boolean"
+    },
+    "re_search_reason": {
+      "minLength": 1,
+      "title": "Re Search Reason",
+      "type": "string"
+    },
+    "rescreen_against": {
+      "items": {
+        "pattern": "^C\\d+$",
+        "type": "string"
+      },
+      "title": "Rescreen Against",
+      "type": "array"
+    },
+    "rescreen_set": {
+      "items": {
+        "minLength": 1,
+        "pattern": "^\\S+$",
+        "type": "string"
+      },
+      "title": "Rescreen Set",
+      "type": "array"
+    },
+    "to_version": {
+      "minimum": 2,
+      "title": "To Version",
+      "type": "integer"
+    },
+    "unsure": {
+      "items": {
+        "$ref": "#/$defs/SteeringChange"
+      },
+      "title": "Unsure",
+      "type": "array"
+    }
+  },
+  "required": [
+    "from_version",
+    "to_version",
+    "rescreen_set",
+    "rescreen_against",
+    "kept",
+    "dropped",
+    "unsure",
+    "carried",
+    "re_search",
+    "re_search_reason"
+  ],
+  "title": "SteeringOutput",
+  "type": "object"
+}

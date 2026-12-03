@@ -1,0 +1,334 @@
+{
+  "$defs": {
+    "ChaseSummary": {
+      "additionalProperties": false,
+      "properties": {
+        "citations_of": {
+          "default": [],
+          "items": {
+            "minLength": 1,
+            "pattern": "^\\S+$",
+            "type": "string"
+          },
+          "title": "Citations Of",
+          "type": "array"
+        },
+        "new_papers": {
+          "default": [],
+          "items": {
+            "minLength": 1,
+            "pattern": "^\\S+$",
+            "type": "string"
+          },
+          "title": "New Papers",
+          "type": "array"
+        },
+        "references_of": {
+          "default": [],
+          "items": {
+            "minLength": 1,
+            "pattern": "^\\S+$",
+            "type": "string"
+          },
+          "title": "References Of",
+          "type": "array"
+        }
+      },
+      "title": "ChaseSummary",
+      "type": "object"
+    },
+    "CoverageQuery": {
+      "additionalProperties": false,
+      "properties": {
+        "id": {
+          "pattern": "^Q\\d+$",
+          "title": "Id",
+          "type": "string"
+        },
+        "returned": {
+          "minimum": 0,
+          "title": "Returned",
+          "type": "integer"
+        },
+        "total_matches": {
+          "minimum": 0,
+          "title": "Total Matches",
+          "type": "integer"
+        },
+        "truncated": {
+          "title": "Truncated",
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "id",
+        "total_matches",
+        "returned",
+        "truncated"
+      ],
+      "title": "CoverageQuery",
+      "type": "object"
+    },
+    "ExpectedPaper": {
+      "additionalProperties": false,
+      "properties": {
+        "named": {
+          "description": "what the user named",
+          "minLength": 1,
+          "title": "Named",
+          "type": "string"
+        },
+        "paper_id": {
+          "anyOf": [
+            {
+              "minLength": 1,
+              "pattern": "^\\S+$",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Paper Id"
+        },
+        "verdict": {
+          "enum": [
+            "include",
+            "exclude",
+            "unsure",
+            "not_screened",
+            "not_found"
+          ],
+          "title": "Verdict",
+          "type": "string"
+        }
+      },
+      "required": [
+        "named",
+        "verdict"
+      ],
+      "title": "ExpectedPaper",
+      "type": "object"
+    },
+    "FrequentlyCited": {
+      "additionalProperties": false,
+      "properties": {
+        "cited_by_included": {
+          "minimum": 1,
+          "title": "Cited By Included",
+          "type": "integer"
+        },
+        "criterion_id": {
+          "anyOf": [
+            {
+              "pattern": "^C\\d+$",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Criterion Id"
+        },
+        "paper_id": {
+          "minLength": 1,
+          "pattern": "^\\S+$",
+          "title": "Paper Id",
+          "type": "string"
+        },
+        "verdict": {
+          "enum": [
+            "exclude",
+            "unsure",
+            "not_screened"
+          ],
+          "title": "Verdict",
+          "type": "string"
+        }
+      },
+      "required": [
+        "paper_id",
+        "cited_by_included",
+        "verdict"
+      ],
+      "title": "FrequentlyCited",
+      "type": "object"
+    },
+    "ScreeningCounts": {
+      "additionalProperties": false,
+      "properties": {
+        "by_basis": {
+          "additionalProperties": {
+            "type": "integer"
+          },
+          "default": {},
+          "propertyNames": {
+            "enum": [
+              "title",
+              "snippet",
+              "full"
+            ]
+          },
+          "title": "By Basis",
+          "type": "object"
+        },
+        "by_verdict": {
+          "additionalProperties": {
+            "type": "integer"
+          },
+          "default": {},
+          "propertyNames": {
+            "enum": [
+              "include",
+              "exclude",
+              "unsure"
+            ]
+          },
+          "title": "By Verdict",
+          "type": "object"
+        }
+      },
+      "title": "ScreeningCounts",
+      "type": "object"
+    },
+    "SeenCounts": {
+      "additionalProperties": false,
+      "properties": {
+        "full": {
+          "minimum": 0,
+          "title": "Full",
+          "type": "integer"
+        },
+        "snippet": {
+          "minimum": 0,
+          "title": "Snippet",
+          "type": "integer"
+        },
+        "title": {
+          "minimum": 0,
+          "title": "Title",
+          "type": "integer"
+        }
+      },
+      "required": [
+        "full",
+        "snippet",
+        "title"
+      ],
+      "title": "SeenCounts",
+      "type": "object"
+    },
+    "StatusCoverage": {
+      "additionalProperties": false,
+      "properties": {
+        "checked": {
+          "default": [],
+          "items": {
+            "minLength": 1,
+            "pattern": "^\\S+$",
+            "type": "string"
+          },
+          "title": "Checked",
+          "type": "array"
+        },
+        "flags": {
+          "default": [],
+          "items": {
+            "minLength": 1,
+            "pattern": "^\\S+$",
+            "type": "string"
+          },
+          "title": "Flags",
+          "type": "array"
+        },
+        "sweep_only": {
+          "default": [],
+          "items": {
+            "minLength": 1,
+            "pattern": "^\\S+$",
+            "type": "string"
+          },
+          "title": "Sweep Only",
+          "type": "array"
+        },
+        "unchecked": {
+          "default": [],
+          "items": {
+            "minLength": 1,
+            "pattern": "^\\S+$",
+            "type": "string"
+          },
+          "title": "Unchecked",
+          "type": "array"
+        }
+      },
+      "title": "StatusCoverage",
+      "type": "object"
+    }
+  },
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "properties": {
+    "chase": {
+      "$ref": "#/$defs/ChaseSummary"
+    },
+    "expected_papers": {
+      "default": [],
+      "items": {
+        "$ref": "#/$defs/ExpectedPaper"
+      },
+      "title": "Expected Papers",
+      "type": "array"
+    },
+    "frequently_cited_not_included": {
+      "default": [],
+      "items": {
+        "$ref": "#/$defs/FrequentlyCited"
+      },
+      "title": "Frequently Cited Not Included",
+      "type": "array"
+    },
+    "left_undone": {
+      "default": [],
+      "items": {
+        "type": "string"
+      },
+      "title": "Left Undone",
+      "type": "array"
+    },
+    "queries": {
+      "items": {
+        "$ref": "#/$defs/CoverageQuery"
+      },
+      "title": "Queries",
+      "type": "array"
+    },
+    "screening": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/ScreeningCounts"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null
+    },
+    "seen": {
+      "$ref": "#/$defs/SeenCounts"
+    },
+    "status": {
+      "$ref": "#/$defs/StatusCoverage"
+    }
+  },
+  "required": [
+    "queries",
+    "seen",
+    "chase",
+    "status"
+  ],
+  "title": "CoverageReport",
+  "type": "object"
+}

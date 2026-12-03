@@ -1,0 +1,75 @@
+{
+  "$defs": {
+    "BudgetPlan": {
+      "additionalProperties": false,
+      "properties": {
+        "chase": {
+          "minimum": 0,
+          "title": "Chase",
+          "type": "integer"
+        },
+        "full_record": {
+          "minimum": 0,
+          "title": "Full Record",
+          "type": "integer"
+        },
+        "search": {
+          "minimum": 0,
+          "title": "Search",
+          "type": "integer"
+        },
+        "status": {
+          "minimum": 0,
+          "title": "Status",
+          "type": "integer"
+        }
+      },
+      "required": [
+        "search",
+        "chase",
+        "status",
+        "full_record"
+      ],
+      "title": "BudgetPlan",
+      "type": "object"
+    }
+  },
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "description": "Tool-call budget for the current user turn (OD2: every executed call counts).",
+  "properties": {
+    "cap": {
+      "minimum": 1,
+      "title": "Cap",
+      "type": "integer"
+    },
+    "plan": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/BudgetPlan"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null
+    },
+    "reserve": {
+      "minimum": 0,
+      "title": "Reserve",
+      "type": "integer"
+    },
+    "used": {
+      "minimum": 0,
+      "title": "Used",
+      "type": "integer"
+    }
+  },
+  "required": [
+    "cap",
+    "used",
+    "reserve"
+  ],
+  "title": "BudgetState",
+  "type": "object"
+}
