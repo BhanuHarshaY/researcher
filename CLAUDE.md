@@ -8,7 +8,7 @@ Build a resettable test environment with **3 test cases** for a literature-revie
 - runs in two modes: `sim` (an LLM plays the user) and `human` (a person plays the user), through the **same chat channel**
 - runs a **baseline agent** modelled on Claude Research
 - writes one output folder per run: `trajectory.json`, `reward.json`, `config.json`
-- will later also run our **proposed agent** (not built yet; keep a stub). Its design is [DESIGN.md](DESIGN.md) v1.
+- also runs our **proposed agent**, a LangGraph skeleton in `harness/agents/proposed/` whose nodes are still placeholders. Its design is [DESIGN.md](DESIGN.md) v1.
 
 Deadline: Monday Nov 16, 11:59pm. Prefer simple, working code over clever code.
 
@@ -61,15 +61,21 @@ The case 1–2 final baselines were run with `claude-opus-5-5`, as their `config
 ├── harness/
 │   ├── run.py                   # entry point
 │   ├── channel.py               # chat channel shared by sim user and human
-│   ├── recorder.py              # writes trajectory/reward/config
+│   ├── config.py                # repo paths, loop limits; reads config/models.yaml (resolve_models: provider)
+│   ├── recorder.py              # writes trajectory/reward/config (+ gate and usage events)
+│   ├── contracts/               # shared Pydantic v2 models (DESIGN.md §3.2-3.3): gates, decisions, log entries
+│   │   └── schemas/             # their exported JSON Schemas (python -m harness.contracts.export_schemas)
+│   ├── llm/                     # LLM clients (DESIGN.md §6): anthropic, gemini, fake; pricing → cost.json
 │   ├── agents/
 │   │   ├── baseline.py          # Claude-Research-style agent
-│   │   └── proposed.py          # stub: raises NotImplementedError with a clear message
+│   │   └── proposed/            # proposed agent: LangGraph skeleton per DESIGN.md v1 §2 (placeholder nodes)
 │   ├── users/
 │   │   ├── sim_user.py          # LLM simulated user driven by persona + script
-│   │   └── human_user.py        # terminal input
+│   │   ├── human_user.py        # terminal input
+│   │   └── gate_menu.py         # human mode: G1/G2 as numbered terminal menus
 │   ├── tools/
-│   │   └── mock_search.py       # search_papers, get_paper, get_citations, get_references
+│   │   ├── mock_search.py       # search_papers, get_paper, get_citations, get_references
+│   │   └── budgeted.py          # BudgetedTools: the proposed agent's only path to them (40-call cap, reserve)
 │   ├── metrics/
 │   │   ├── core.py              # core objective metrics
 │   │   ├── judge.py             # LLM claim-support judge
@@ -89,7 +95,8 @@ The case 1–2 final baselines were run with `claude-opus-5-5`, as their `config
 │       └── DOC.md               # submission document for this case
 ├── shared/
 │   ├── metrics.md               # shared core metric list (submitted)
-│   └── survey_interview.md      # shared survey + interview questions (submitted)
+│   ├── survey_interview.md      # shared survey + interview questions (submitted)
+│   └── sim_gate_rules.md        # sim-user gate rules SG1-SG9 (placeholder until Vishwani's rules land)
 └── runs/                        # outputs (committed for the 5 baseline runs per case)
 ```
 
@@ -242,7 +249,7 @@ In short, it is a LangGraph pipeline with:
 - drafting from linked passages, with a claim checker;
 - an append-only log.
 
-It runs on the **same** cases, tools, chat channel and metrics as the baseline. In sim mode the simulated user answers its gates under fixed rules; in human mode the person does. `harness/agents/proposed.py` stays a stub until its code lands.
+It runs on the **same** cases, tools, chat channel and metrics as the baseline. In sim mode the simulated user answers its gates under fixed rules; in human mode the person does. `harness/agents/proposed/` is its LangGraph skeleton, built to DESIGN.md v1 §2: every §2.2 node as a placeholder that calls the `harness/llm` client with its real output schema, G1 and G2 as interrupts, `BudgetedTools` (`harness/tools/budgeted.py`) as its only path to the search tools, and an append-only `log.jsonl`. It runs end to end with `--provider fake`; Phase 1 replaces the placeholder logic.
 
 ---
 

@@ -1,0 +1,944 @@
+"""The graph's nodes (DESIGN.md §2.2), as placeholders in the v1 order:
+
+intake → criteria → steer → plan_queries → G1 → retrieve → screen → resolve
+→ status → coverage → outline → G2 → draft → claim_check → respond, plus
+answer_from_log. Turn routing (§2.6) is in graph.py.
+
+LLM nodes call the harness/llm client with their real output schema
+(ask()); code checks follow each reply. An invalid reply gets one retry with
+the problems listed, then a fallback (an unsure decision, or a minimal valid
+output), logged as an error entry and an llm_fallback event. Code nodes call
+the mock-search tools only through BudgetedTools; when the budget runs out,
+expansion stops and the rest is listed as not done.
+
+Placeholder logic is marked "skeleton:"; Phase 1 replaces it.
+"""
+from __future__ import annotations
+
+import json
+import random
+import re
+
+from langgraph.types import interrupt
+
+from harness.contracts import (
+    ClaimCheckOutput, CriteriaVersion, Decision, GateResponse, OutlineVersion, PaperSetVersion, PaperView,
+    Query, QueryUpdate, StatusCheck, response_errors,
+)
+from harness.contracts.gates import CoverageReport
+from harness.contracts.log import BudgetEvent, ErrorInfo, Message
+from harness.contracts.models import LEVEL_RANK, SeenText, cited_outside_set, text_at_basis
+from harness.contracts.modules import ScreeningOutput
+from harness.llm import LLMSchemaError, LLMStopped
+from harness.tools.budgeted import BudgetExhausted
+
+from .gates import (
+    CRITERION_OPS, MAX_GATES_PER_TURN, MAX_ROUNDS, OUTLINE_OPS, apply_outline_edits, apply_plan_edits,
+    included_ids, latest_decisions, paper_set_gate, plan_gate, words,
+)
+from .prompts import PROMPTS
+from .schemas import AnswerText, CriteriaDraft, IntakeOutput, OutlineDraft, QueryDraft, QueryPlan
+
+BATCH_SIZE = 25
+SAMPLE_EXCLUDES = 0.2
+MAX_QUERIES = 12
+CHASE_SEEDS = 2
+NOTICE_RE = re.compile(r"\b(retraction|retracted|withdrawal|withdrawn|expression of concern)\b", re.I)
+PREPRINT_RE = re.compile(r"arxiv|biorxiv|medrxiv|edarxiv|psyarxiv|ssrn|preprint", re.I)
+INTENT_ORDER = ["criteria", "task", "why_not", "list_decisions", "revise_text", "other"]
+DEFAULT_SPLIT = {"search": 3, "chase": 4, "status": 4, "full_record": 6}
+BASIS_NAME = {"title": "title", "snippet": "search snippet", "full": "full record"}
+RESPONDER_ACTOR = {"sim": "sim_user", "human": "user", "auto": "code:gate"}
+
+
+def norm(text: str) -> str:
+    return " ".join((text or "").lower().split())
+
+
+def plain(text: str) -> str:
+    """Text safe to put in a claim sentence (square brackets are citations)."""
+    return (text or "").replace("[", "(").replace("]", ")")
+
+
+def tokens(text: str) -> set[str]:
+    return set(re.findall(r"[a-z0-9]+", (text or "").lower()))
+
+
+class Pipeline:
+    def __init__(self, agent):
+        self.agent = agent
+
+    # ---------- shared helpers ----------
+    @property
+    def llm(self):
+        return self.agent.llm
+
+    @property
+    def tools(self):
+        return self.agent.tools
+
+    @property
+    def recorder(self):
+        return self.agent.recorder
+
+    @property
+    def log(self):
+        return self.agent.log
+
+    def L(self, s, kind, actor, payload):
+        return self.log.append(kind, actor, payload, turn=s["turn"])
+
+    def active(self, s) -> dict | None:
+        v = s.get("active_version")
+        return next((c for c in s["criteria"] if c["version"] == v), None)
+
+    def fallback_logged(self, s, node: str, errors: list[str]) -> None:
+        msg = f"{node}: invalid output twice; used the fallback ({'; '.join(errors[:3])})"[:1000]
+        self.L(s, "error", f"node:{node}", ErrorInfo(message=msg, node=node))
+        self.recorder.event("llm_fallback", turn=s["turn"], node=node, errors=errors[:5])
+
+    def _complete(self, s, node, messages, schema):
+        """One LLM call: (parsed or None, reply text, errors). Usage is always recorded."""
+        try:
+            res = self.llm.complete(node, PROMPTS[node], messages, schema)
+        except (LLMSchemaError, LLMStopped) as e:
+            result = getattr(e, "result", None)
+            if result is not None:
+                self.recorder.llm_usage("agent", result, turn=s["turn"])
+            return None, getattr(e, "raw_text", "") or (result.text if result else ""), [f"{type(e).__name__}: {e}"]
+        self.recorder.llm_usage("agent", res, turn=s["turn"])
+        return res.parsed if schema is not None else res.text, res.text, []
+
+    @staticmethod
+    def first_message(data: dict) -> list[dict]:
+        return [{"role": "user", "content": "INPUT:\n" + json.dumps(data, ensure_ascii=False, sort_keys=True,
+                                                                    default=str)}]
+
+    @staticmethod
+    def retry_messages(messages, last_text, errors):
+        return messages + [{"role": "assistant", "content": last_text or "(no valid output)"},
+                           {"role": "user", "content": "That output isn't valid: " + "; ".join(errors[:6])
+                            + ". Reply again with output that fixes this."}]
+
+    def ask(self, s, node, data, schema, check=None, fallback=None):
+        """Call an LLM node; retry once on an invalid reply, then fall back (logged)."""
+        messages = self.first_message(data)
+        errors = []
+        for attempt in (1, 2):
+            parsed, text, errors = self._complete(s, node, messages, schema)
+            if parsed is not None and not errors:
+                errors = check(parsed) if check else []
+                if not errors:
+                    return parsed
+            if attempt == 1:
+                messages = self.retry_messages(messages, text, errors)
+        self.fallback_logged(s, node, errors)
+        return fallback() if fallback else None
+
+    def spent(self, s, notes: list[str], what: str) -> None:
+        if what not in notes:
+            notes.append(what)
+        if not s.get("budget_exhausted"):
+            self.L(s, "budget", "code:budget", BudgetEvent(**self.tools.state(), event="reserve_reached"))
+            self.recorder.event("budget_exhausted", turn=s["turn"], **self.tools.state())
+
+    def add_decision(self, s, decisions: list[dict], actor_log: str, **fields) -> dict:
+        d = Decision(id=f"D{len(decisions) + 1}", **fields)
+        self.L(s, "decision", actor_log, d)
+        out = d.model_dump(mode="json")
+        decisions.append(out)
+        return out
+
+    @staticmethod
+    def upsert(papers: dict, pid: str, level: str, title: str, year=None, venue=None, snippet=None,
+               record: dict | None = None, seq: int | None = None) -> None:
+        old = papers.get(pid)
+        if old and LEVEL_RANK[old["seen_level"]] > LEVEL_RANK[level]:
+            if seq is not None and seq not in old["found_by"]:
+                old["found_by"] = old["found_by"] + [seq]
+            return
+        seen = {"title": title or "(untitled)"}
+        snip = snippet if snippet is not None else (old or {}).get("seen_text", {}).get("snippet")
+        if level in ("snippet", "full") and snip is not None:
+            seen["snippet"] = snip
+        if level == "full":
+            seen["abstract"] = (record or {}).get("abstract") or ""
+            seen["passages"] = (record or {}).get("passages") or []
+        view = PaperView(
+            id=pid, title=seen["title"], year=year if year is not None else (old or {}).get("year"),
+            venue=venue if venue is not None else (old or {}).get("venue"),
+            authors=(record or {}).get("authors") or (old or {}).get("authors") or [],
+            doi=(record or {}).get("doi") or (old or {}).get("doi"), seen_level=level, seen_text=seen,
+            found_by=((old or {}).get("found_by") or []) + ([seq] if seq is not None else []),
+            n_citations=(record or {}).get("n_citations", (old or {}).get("n_citations")),
+            preprint_like=bool(PREPRINT_RE.search(venue or (old or {}).get("venue") or "")))
+        papers[pid] = view.model_dump(mode="json")
+
+    @staticmethod
+    def quote_ok(quote: str, paper: dict, basis: str) -> bool:
+        if LEVEL_RANK[basis] > LEVEL_RANK[paper["seen_level"]]:
+            return False
+        texts = text_at_basis(SeenText(**paper["seen_text"]), basis)
+        return bool(norm(quote)) and any(norm(quote) in norm(t) for t in texts)
+
+    def unsure_by_title(self, pid, paper, version, actor, rationale) -> dict:
+        """A minimal valid decision: unsure, quoting the title (always verbatim)."""
+        return {"paper_id": pid, "criteria_version": version, "actor": actor, "verdict": "unsure",
+                "criterion_id": None, "quote": words(paper["title"], 40), "basis": "title", "quote_verified": True,
+                "category_id": None, "rationale": rationale}
+
+    # ---------- intake ----------
+    def intake(self, s):
+        turn, msg = s["turn"], s["user_message"]
+        entry = self.L(s, "user_message", "user", Message(text=msg))
+        out = self.ask(s, "intake", {"turn": turn, "message": msg, "has_criteria": bool(s["criteria"])},
+                       IntakeOutput, fallback=lambda: IntakeOutput(intents=["task"] if turn == 1 else ["other"]))
+        intents = list(dict.fromkeys(out.intents))
+        if turn == 1 or not s["criteria"]:          # every turn 1 is a task (§2.6)
+            intents = ["task"] + [i for i in intents if i not in ("task", "criteria")]
+        intents.sort(key=INTENT_ORDER.index)
+        notes = list(s["notes"])
+        if len(intents) > 1:   # skeleton: only the first intent is handled
+            notes.append(f"Also asked ({', '.join(intents[1:])}); this turn handled only '{intents[0]}'.")
+        return {"intents": intents, "route": intents[0], "paper_refs": out.paper_refs, "user_seq": entry.seq,
+                "messages": s["messages"] + [{"role": "user", "content": msg}], "notes": notes}
+
+    # ---------- criteria ----------
+    def _version(self, s, draft: dict, parent: dict | None) -> dict:
+        number = s["pending_criteria"]["version"] if s.get("pending_criteria") else len(s["criteria"]) + 1
+        def sig(x):
+            return json.dumps(x, sort_keys=True)
+        old = {x["id"]: sig(x) for x in (parent["criteria"] + parent["categories"])} if parent else {}
+        new = {x["id"]: sig(x) for x in draft["criteria"] + draft["categories"]}
+        diff = {"added": [i for i in new if i not in old] if parent else [],
+                "removed": [i for i in old if i not in new],
+                "changed": [i for i in new if i in old and new[i] != old[i]]}
+        cv = {"version": number, "parent": parent["version"] if parent else None, "created_turn": s["turn"],
+              "source_seq": s["user_seq"], "criteria": draft["criteria"], "categories": draft["categories"],
+              "diff": diff, "approved_by": None}
+        return CriteriaVersion(**cv).model_dump(mode="json")
+
+    def criteria(self, s):
+        parent = self.active(s)
+        if s["g1_round"] == 2 and s.get("pending_criteria"):      # G1 edits were applied by code
+            draft = {k: s["pending_criteria"][k] for k in ("criteria", "categories")}
+        else:
+            def check(d):
+                try:
+                    self._version(s, d.model_dump(mode="json"), parent)
+                    return []
+                except ValueError as e:
+                    return [str(e)[:300]]
+            default = (CriteriaDraft(criteria=parent["criteria"], categories=parent["categories"]) if parent else
+                       CriteriaDraft(criteria=[{"id": "C1", "kind": "include", "field": "other",
+                                                "text": "Matches the researcher's request", "checkable_at": "snippet"}],
+                                     categories=[{"id": "K1", "label": "In scope", "in_scope": True}]))
+            out = self.ask(s, "criteria", {"message": s["user_message"],
+                                           "parent": {k: parent[k] for k in ("criteria", "categories")} if parent else None},
+                           CriteriaDraft, check=check, fallback=lambda: default)
+            draft = out.model_dump(mode="json")
+        cv = self._version(s, draft, parent)
+        self.L(s, "criteria_version", "node:criteria", CriteriaVersion(**cv))
+        return {"pending_criteria": cv}
+
+    # ---------- steer ----------
+    def steer(self, s):
+        parent, pending = self.active(s), s["pending_criteria"]
+        carry = []
+        if parent:
+            touched = set(pending["diff"]["removed"]) | set(pending["diff"]["changed"])
+            for pid, d in latest_decisions(s["decisions"], parent["version"]).items():
+                # skeleton: excludes whose criterion is untouched carry forward; everything else is re-screened
+                if d["verdict"] == "exclude" and d.get("criterion_id") not in touched and d.get("quote"):
+                    carry.append(d)
+        needs = parent is None or bool(pending["diff"]["added"]) or "task" in s["intents"]
+        return {"carry": carry, "needs_search": needs and s["g1_round"] == 1}
+
+    # ---------- plan_queries ----------
+    def plan_queries(self, s):
+        crit = s.get("pending_criteria") or self.active(s)
+        done = {norm(q["text"]) for q in s["queries"] if q["state"] == "run"}
+
+        def check(plan):
+            fresh = [q for q in plan.queries if norm(q.text) not in done]
+            return [] if fresh else ["every proposed query was already run"]
+        msg_words = words(re.sub(r"[^\w\s-]", " ", s["user_message"]), 8) or "literature review"
+        plan = self.ask(s, "plan_queries", {"message": s["user_message"], "criteria": crit["criteria"],
+                                            "already_run": sorted(done)}, QueryPlan, check=check,
+                        fallback=lambda: QueryPlan(queries=[QueryDraft(text=msg_words, purpose="re-search"
+                                                                       if crit["version"] > 1 else "facet:other")],
+                                                   split=DEFAULT_SPLIT))
+        queries, new_ids, seen = list(s["queries"]), [], set(done)
+        for q in plan.queries:
+            if norm(q.text) in seen or len(new_ids) >= MAX_QUERIES:
+                continue
+            seen.add(norm(q.text))
+            query = Query(id=f"Q{len(queries) + 1}", text=q.text, year_from=q.year_from, limit=q.limit,
+                          purpose=q.purpose, criteria_version=crit["version"], proposed_by="agent", state="proposed")
+            self.L(s, "query", "node:plan_queries", query)
+            queries.append(query.model_dump(mode="json"))
+            new_ids.append(query.id)
+        split = plan.split.model_dump()
+        split["search"] = len(new_ids)
+        room = self.tools.cap - self.tools.reserve
+        for key in ("full_record", "status", "chase", "search"):   # shrink the split to fit the cap (OD2)
+            while sum(split.values()) > room and split[key] > 0:
+                split[key] -= 1
+        notes = list(s["notes"])
+        if split["search"] < len(new_ids):
+            notes.append(f"Only {split['search']} of {len(new_ids)} searches fit this turn's tool budget.")
+        return {"queries": queries, "new_query_ids": new_ids, "split": split, "notes": notes}
+
+    # ---------- G1 ----------
+    def _gate_response(self, s, gate, round_: int):
+        """Ask the gate through the interrupt; returns a validated GateResponse.
+        Nothing above the interrupt has side effects (the node re-runs on resume)."""
+        if round_ == 1 and s["gates_this_turn"] >= MAX_GATES_PER_TURN:
+            return GateResponse(gate_id=gate.gate_id, action="approve", responder="auto",
+                                note="Gate limit for this turn reached."), "limit"
+        raw = interrupt(gate.model_dump(mode="json"))
+        resp = GateResponse.model_validate(raw)
+        errors = response_errors(resp, gate)
+        if errors:
+            return GateResponse(gate_id=gate.gate_id, action="approve", responder=resp.responder), errors
+        return resp, None
+
+    def _log_gate(self, s, gate, resp, problem):
+        if problem != "limit":
+            self.L(s, "gate_request", f"node:gate_{gate.kind}", gate)
+        self.L(s, "gate_response", RESPONDER_ACTOR[resp.responder], resp)
+        if isinstance(problem, list):
+            self.L(s, "error", f"node:gate_{gate.kind}",
+                   ErrorInfo(message=f"invalid gate answer, approved instead: {'; '.join(problem[:3])}"[:1000]))
+        elif problem == "limit":
+            self.recorder.event("gate_skipped", turn=s["turn"], gate_id=gate.gate_id, reason="gate limit per turn")
+
+    def _auto_after_rounds(self, s, gate_id):
+        self.L(s, "gate_response", "code:gate",
+               GateResponse(gate_id=gate_id, action="approve", responder="auto", note="auto_after_rounds"))
+        self.recorder.event("gate_auto_after_rounds", turn=s["turn"], gate_id=gate_id)
+
+    def gate_plan(self, s):
+        crit = s.get("pending_criteria")
+        version = crit["version"] if crit else s["active_version"]
+        new_q = [q for q in s["queries"] if q["id"] in s["new_query_ids"] and q["state"] == "proposed"]
+        if not crit and not new_q:
+            return {"g1_next": "retrieve"}
+        split = {**(s.get("split") or DEFAULT_SPLIT), "reserve": self.tools.reserve}
+        gate = plan_gate(s["turn"], s["g1_round"], crit, version, new_q, self.tools.state(), split)
+        resp, problem = self._gate_response(s, gate, s["g1_round"])
+        self._log_gate(s, gate, resp, problem)
+        edits = [e.model_dump(mode="json") for e in resp.edits]
+        crit2, queries, changed = apply_plan_edits(crit, s["queries"], edits, len(s["queries"]) + 1)
+        gates = s["gates_this_turn"] + (1 if s["g1_round"] == 1 else 0)
+        if changed and s["g1_round"] < MAX_ROUNDS:                # criteria edited: round 2
+            return {"pending_criteria": crit2, "queries": queries, "g1_round": s["g1_round"] + 1,
+                    "gates_this_turn": gates, "g1_next": "criteria"}
+        if changed:
+            self._auto_after_rounds(s, gate.gate_id)
+        out = {"queries": queries, "gates_this_turn": gates, "g1_next": "retrieve"}
+        for q in queries:                                          # proposed searches are now approved
+            if q["id"] in s["new_query_ids"] and q["state"] == "proposed":
+                q["state"] = "approved"
+            if q["id"] in s["new_query_ids"]:
+                self.L(s, "query", "code:gate", QueryUpdate(id=q["id"], state=q["state"]))
+            elif q["id"] not in {x["id"] for x in s["queries"]}:            # added by the user at G1
+                self.L(s, "query", "code:gate", Query(**q))
+        if crit2:
+            parent = self.active(s)
+            approved = dict(self._version({**s, "pending_criteria": crit2},
+                                          {k: crit2[k] for k in ("criteria", "categories")}, parent),
+                            approved_by=gate.gate_id)
+            self.L(s, "criteria_version", "code:gate", CriteriaVersion(**approved))
+            decisions = list(s["decisions"])
+            for d in s["carry"]:
+                self.add_decision(s, decisions, "node:steer", paper_id=d["paper_id"], criteria_version=approved["version"],
+                                  actor="carried", verdict=d["verdict"], criterion_id=d.get("criterion_id"),
+                                  quote=d["quote"], basis=d["basis"], quote_verified=d.get("quote_verified", False),
+                                  category_id=d.get("category_id"), rationale=d.get("rationale"), carried_from=d["id"])
+            out.update({"criteria": s["criteria"] + [approved], "active_version": approved["version"],
+                        "pending_criteria": None, "decisions": decisions})
+        return out
+
+    # ---------- retrieve ----------
+    def retrieve(self, s):
+        queries, papers, chased = [dict(q) for q in s["queries"]], dict(s["papers"]), dict(s["chased"])
+        notes, exhausted = list(s["notes"]), s["budget_exhausted"]
+        todo = [q for q in queries if q["state"] in ("approved", "edited")]
+        for k, q in enumerate(todo):
+            if exhausted:
+                break
+            try:
+                res = self.tools.search_papers(q["text"], q.get("year_from"), q["limit"], actor="code:retrieve")
+            except BudgetExhausted:
+                self.spent(s, notes, "Searches not run: " + ", ".join(x["id"] for x in todo[k:]))
+                exhausted = True
+                break
+            ids = [r["id"] for r in res["results"]]
+            q["state"], q["result"] = "run", {"ids": ids, "total_matches": res["total_matches"], "returned": len(ids),
+                                              "truncated": res["total_matches"] > len(ids)}
+            entry = self.L(s, "query", "code:retrieve", QueryUpdate(id=q["id"], state="run", result=q["result"]))
+            for r in res["results"]:
+                self.upsert(papers, r["id"], "snippet", r.get("title"), r.get("year"), r.get("venue"),
+                            r.get("snippet") or "", seq=entry.seq)
+        # skeleton: chase the references of the top results (Phase 1: seeds are the included papers)
+        run_now = [q for q in todo if q["state"] == "run"]
+        seeds = [i for q in run_now for i in q["result"]["ids"][:CHASE_SEEDS] if i not in chased][:CHASE_SEEDS]
+        for k, seed in enumerate(seeds):
+            if exhausted:
+                self.spent(s, notes, "Citations not followed for: " + ", ".join(seeds[k:]))
+                break
+            try:
+                refs = self.tools.get_references(seed, actor="code:retrieve")
+            except BudgetExhausted:
+                self.spent(s, notes, "Citations not followed for: " + ", ".join(seeds[k:]))
+                exhausted = True
+                break
+            chased[seed] = [r["id"] for r in refs["references"]]
+            for r in refs["references"]:
+                self.upsert(papers, r["id"], "title", r.get("title"), r.get("year"))
+        return {"queries": queries, "papers": papers, "chased": chased, "notes": notes, "budget_exhausted": exhausted}
+
+    # ---------- screen ----------
+    def _screener(self, s, node, who, ids, crit, batch_id, papers):
+        """One screener on a batch; returns {paper_id: verdict dict}. Invalid
+        verdicts get one retry; still-invalid ones become unsure (by title)."""
+        order = list(ids)
+        if who == "C":
+            random.Random(f"{batch_id}-C").shuffle(order)
+        cands = [{"id": p, "seen_level": papers[p]["seen_level"], "title": papers[p]["title"],
+                  "year": papers[p].get("year"), "snippet": papers[p]["seen_text"].get("snippet"),
+                  "abstract": papers[p]["seen_text"].get("abstract")} for p in order]
+        ids_c = {c["id"] for c in crit["criteria"]} | {k["id"] for k in crit["categories"]}
+        data = {"batch_id": batch_id, "screener": who, "criteria": {k: crit[k] for k in ("version", "criteria", "categories")},
+                "candidates": cands}
+
+        def check(out):
+            errs = {}
+            for v in out.decisions:
+                pid = v.paper_id
+                if pid not in ids:
+                    errs[pid] = f"{pid} isn't in this batch"
+                elif v.criterion_id and v.criterion_id not in ids_c or v.category_id and v.category_id not in ids_c:
+                    errs[pid] = f"{pid}: unknown criterion or category id"
+                elif not self.quote_ok(v.quote, papers[pid], v.basis):
+                    errs[pid] = f"{pid}: the quote isn't in the text seen at basis {v.basis}"
+            for pid in ids:
+                if pid not in {v.paper_id for v in out.decisions}:
+                    errs[pid] = f"{pid}: no verdict"
+            if out.batch_id != batch_id or out.screener != who:
+                errs["*"] = "wrong batch_id or screener"
+            return errs
+
+        messages, good, last_errs = self.first_message(data), {}, {}
+        for attempt in (1, 2):
+            parsed, text, errors = self._complete(s, node, messages, ScreeningOutput)
+            if parsed is None:
+                last_errs = {"*": errors[0]}
+            else:
+                last_errs = check(parsed)
+                for v in parsed.decisions:
+                    if v.paper_id in ids and v.paper_id not in last_errs and v.paper_id not in good:
+                        good[v.paper_id] = v.model_dump(mode="json")
+            if all(p in good for p in ids):
+                return good
+            if attempt == 1:
+                messages = self.retry_messages(messages, text, list(last_errs.values()))
+        missing = [p for p in ids if p not in good]
+        self.fallback_logged(s, node, [f"screener {who}: " + e for e in last_errs.values()] or ["no valid verdicts"])
+        for pid in missing:
+            good[pid] = {**self.unsure_by_title(pid, papers[pid], crit["version"], f"screener:{who}",
+                                                "Screener reply failed the checks twice; left unsure."),
+                         "fallback": True}
+        return good
+
+    def _screen_ids(self, s, ids, crit, decisions, papers, batch_prefix, node="screen"):
+        version = crit["version"]
+        scope = {**{k["id"]: k["in_scope"] for k in crit["categories"]}, **s["scope"]}
+        for b in range(0, len(ids), BATCH_SIZE):
+            batch = ids[b:b + BATCH_SIZE]
+            batch_id = f"t{s['turn']}-b{batch_prefix + b // BATCH_SIZE:02d}"
+            votes = {"A": self._screener(s, node, "A", batch, crit, batch_id, papers)}
+            for pid, v in votes["A"].items():
+                self._log_verdict(s, decisions, pid, v, version, "A")
+            # adaptive sampling (OD6): B and C see A's includes and unsures plus a seeded 20% of its excludes
+            excl = [p for p in batch if votes["A"][p]["verdict"] == "exclude"]
+            sample = random.Random(batch_id).sample(excl, round(len(excl) * SAMPLE_EXCLUDES)) if excl else []
+            second = [p for p in batch if votes["A"][p]["verdict"] != "exclude"] + sample
+            for who in ("B", "C"):
+                if second:
+                    votes[who] = self._screener(s, node, who, second, crit, batch_id, papers)
+            if any(votes[w][p]["verdict"] != "exclude" for w in ("B", "C") if w in votes for p in sample):
+                rest = [p for p in excl if p not in sample]
+                for who in ("B", "C"):
+                    if rest:
+                        votes[who].update(self._screener(s, node, who, rest, crit, batch_id, papers))
+            for pid in batch:
+                if "B" in votes and pid in votes["B"]:
+                    for who in ("B", "C"):
+                        self._log_verdict(s, decisions, pid, votes[who][pid], version, who)
+                    self._combine(s, decisions, pid, {w: votes[w][pid] for w in ("A", "B", "C")}, papers[pid],
+                                  version, scope)
+        return decisions
+
+    def _log_verdict(self, s, decisions, pid, v, version, who):
+        fields = {k: v[k] for k in ("verdict", "criterion_id", "quote", "basis", "category_id", "rationale")}
+        self.add_decision(s, decisions, "node:screen", paper_id=pid, criteria_version=version,
+                          actor=f"screener:{who}", quote_verified=True, **fields)
+
+    def _combine(self, s, decisions, pid, v, paper, version, scope):
+        verdicts = {w: v[w]["verdict"] for w in "ABC"}
+        final = verdicts["A"] if len(set(verdicts.values())) == 1 else "unsure"
+        a = v["A"]
+        rationale = f"Votes A/B/C: {'/'.join(verdicts[w] for w in 'ABC')}."
+        if final != "unsure" and paper["seen_level"] == "title":
+            final, rationale = "unsure", "Title only: needs the record before a verdict."
+        if final == "include" and a.get("category_id") and not scope.get(a["category_id"], True):
+            final, rationale = "unsure", "In a category marked out of scope."
+        decider = next((v[w] for w in "ABC" if v[w]["verdict"] == final), a)
+        self.add_decision(s, decisions, "node:screen", paper_id=pid, criteria_version=version, actor="combiner",
+                          verdict=final, criterion_id=decider.get("criterion_id") if final == "exclude" else None,
+                          quote=decider["quote"], basis=decider["basis"], quote_verified=True,
+                          category_id=decider.get("category_id"), rationale=rationale, votes=verdicts)
+
+    def screen(self, s):
+        crit = self.active(s)
+        decided = latest_decisions(s["decisions"], crit["version"])
+        todo = [p for p in s["papers"] if p not in decided]
+        decisions = self._screen_ids(s, todo, crit, list(s["decisions"]), s["papers"], batch_prefix=1)
+        return {"decisions": decisions}
+
+    # ---------- resolve ----------
+    def resolve(self, s):
+        crit, version = self.active(s), s["active_version"]
+        papers, decisions, notes = dict(s["papers"]), list(s["decisions"]), list(s["notes"])
+        exhausted = s["budget_exhausted"]
+        todo = [p for p, d in latest_decisions(decisions, version).items()
+                if d["verdict"] == "unsure" and d["actor"] in ("combiner", "screener:A") and not d.get("reason")
+                and "out of scope" not in (d.get("rationale") or "")]
+        opened, left = [], []
+        for pid in todo:
+            if exhausted or self.tools.available() <= 0:
+                left.append(pid)
+                continue
+            try:
+                rec = self.tools.get_paper(pid, actor="code:resolve")
+            except BudgetExhausted:
+                left.append(pid)
+                exhausted = True
+                continue
+            self.upsert(papers, pid, "full", rec.get("title"), rec.get("year"), rec.get("venue"), record=rec)
+            opened.append(pid)
+        if left:
+            self.spent(s, notes, "Full records not opened (left unsure): " + ", ".join(left))
+            exhausted = True
+            for pid in left:
+                self.add_decision(s, decisions, "code:resolve", paper_id=pid, criteria_version=version,
+                                  actor="combiner", verdict="unsure", reason="budget_exhausted",
+                                  rationale="Budget ran out before the full record was opened.")
+        if opened:
+            batch_id = f"t{s['turn']}-b{90:02d}"
+            verdicts = self._screener(s, "resolve", "A", opened, crit, batch_id, papers)
+            for pid, v in verdicts.items():
+                fields = {k: v[k] for k in ("verdict", "criterion_id", "quote", "basis", "category_id", "rationale")}
+                self.add_decision(s, decisions, "node:resolve", paper_id=pid, criteria_version=version,
+                                  actor="resolver", quote_verified=True, **fields)
+        return {"papers": papers, "decisions": decisions, "notes": notes, "budget_exhausted": exhausted}
+
+    # ---------- status ----------
+    def status(self, s):
+        crit, version = self.active(s), s["active_version"]
+        inc = included_ids(s["decisions"], version)
+        if not inc:
+            return {}
+        status, decisions, notes = dict(s["status"]), list(s["decisions"]), list(s["notes"])
+        exhausted, flagged, per_paper, sweep_done = s["budget_exhausted"], {}, set(), False
+        topic = words(next((q["text"] for q in s["queries"] if q["state"] == "run"), ""), 4)
+        if not exhausted:
+            try:
+                res = self.tools.search_papers(f"retraction withdrawal expression of concern {topic}", None, 20,
+                                               actor="code:status")
+                sweep_done = True
+                for r in res["results"]:
+                    if NOTICE_RE.search(r.get("title") or ""):
+                        notice = tokens(NOTICE_RE.sub(" ", r["title"]))
+                        for pid in inc:
+                            t = tokens(s["papers"][pid]["title"])
+                            if t and len(t & notice) / len(t) >= 0.6:
+                                flagged[pid] = (r["id"], r["title"], "notice_sweep")
+            except BudgetExhausted:
+                exhausted = True
+        for pid in inc:
+            if pid in flagged or exhausted or self.tools.available() <= 0:
+                continue
+            try:
+                cites = self.tools.get_citations(pid, actor="code:status")
+            except BudgetExhausted:
+                exhausted = True
+                continue
+            per_paper.add(pid)
+            for c in cites["cited_by"]:
+                if NOTICE_RE.search(c.get("title") or ""):
+                    flagged[pid] = (c["id"], c["title"], "get_citations")
+        status_crit = next((c["id"] for c in crit["criteria"] if c["field"] == "status" and c["kind"] == "exclude"), None)
+        unchecked = []
+        for pid in inc:
+            if pid in flagged:
+                nid, ntitle, method = flagged[pid]
+                low = ntitle.lower()
+                kind = ("expression_of_concern" if "concern" in low else "withdrawal" if "withdraw" in low
+                        else "retraction")
+                check = StatusCheck(paper_id=pid, checked_turn=s["turn"], result=kind, method=method, evidence_id=nid)
+                if status_crit:
+                    self.add_decision(s, decisions, "code:status", paper_id=pid, criteria_version=version,
+                                      actor="status", verdict="exclude", criterion_id=status_crit,
+                                      quote=words(s["papers"][pid]["title"], 40), basis="title", quote_verified=True,
+                                      category_id=None, rationale=f"Notice found: {nid}.")
+            elif pid in per_paper:
+                check = StatusCheck(paper_id=pid, checked_turn=s["turn"], result="no_notice_found", method="get_citations")
+            elif sweep_done:
+                check = StatusCheck(paper_id=pid, checked_turn=s["turn"], result="sweep_only", method="notice_sweep")
+            else:
+                check = StatusCheck(paper_id=pid, checked_turn=s["turn"], result="unchecked")
+                unchecked.append(pid)
+            self.L(s, "status_check", "code:status", check)
+            status[pid] = check.model_dump(mode="json")
+        if unchecked or exhausted:
+            self.spent(s, notes, "Status not checked one by one for: " + ", ".join(
+                p for p in inc if status[p]["result"] in ("sweep_only", "unchecked")))
+        return {"status": status, "decisions": decisions, "notes": notes, "budget_exhausted": exhausted}
+
+    # ---------- coverage ----------
+    def coverage(self, s):
+        version = s["active_version"]
+        latest = latest_decisions(s["decisions"], version)
+        inc = {p for p, d in latest.items() if d["verdict"] == "include"}
+        run_q = [q for q in s["queries"] if q["state"] == "run" and q.get("criteria_version") in (version, None)]
+        seen = {"full": 0, "snippet": 0, "title": 0}
+        for p in s["papers"].values():
+            seen[p["seen_level"]] += 1
+        cited = {}
+        for seed, refs in s["chased"].items():
+            if seed in inc:
+                for r in refs:
+                    cited[r] = cited.get(r, 0) + 1
+        freq = [{"paper_id": p, "cited_by_included": n,
+                 "verdict": latest[p]["verdict"] if p in latest else "not_screened",
+                 "criterion_id": latest[p].get("criterion_id") if p in latest else None}
+                for p, n in sorted(cited.items()) if n >= 2 and p not in inc]
+        freq = [f for f in freq if f["verdict"] != "include"]
+        st = {"checked": [], "sweep_only": [], "flags": [], "unchecked": []}
+        for p in sorted(inc):
+            r = (s["status"].get(p) or {"result": "unchecked"})["result"]
+            st["checked" if r == "no_notice_found" else "sweep_only" if r == "sweep_only"
+               else "unchecked" if r == "unchecked" else "flags"].append(p)
+        by_v, by_b = {}, {}
+        for d in latest.values():
+            by_v[d["verdict"]] = by_v.get(d["verdict"], 0) + 1
+            if d.get("basis"):
+                by_b[d["basis"]] = by_b.get(d["basis"], 0) + 1
+        report = CoverageReport(
+            queries=[{"id": q["id"], **{k: q["result"][k] for k in ("total_matches", "returned", "truncated")}}
+                     for q in run_q],
+            seen=seen, screening={"by_verdict": by_v, "by_basis": by_b},
+            chase={"references_of": sorted(s["chased"]), "citations_of": [],
+                   "new_papers": sorted({r for refs in s["chased"].values() for r in refs}
+                                        - {i for q in run_q for i in q["result"]["ids"]})},
+            frequently_cited_not_included=freq, status=st, left_undone=list(s["notes"]))
+        self.L(s, "coverage_report", "code:coverage", report)
+        return {"coverage": report.model_dump(mode="json")}
+
+    # ---------- outline ----------
+    def outline(self, s):
+        version = s["active_version"]
+        inc = included_ids(s["decisions"], version)
+        if s["g2_round"] == 2 and s.get("outline_draft"):          # keep the round-1 outline and its edits
+            outline = apply_outline_edits(s["outline_draft"], [], set(inc))
+        else:
+            def check(d):
+                placed = [p for sec in d.sections for p in sec.papers] + d.not_discussed
+                bad = sorted(set(placed) - set(inc))
+                dup = sorted({p for p in placed if placed.count(p) > 1})
+                return ([f"papers not in the approved set: {bad}"] if bad else []) + (
+                    [f"papers placed twice: {dup}"] if dup else [])
+            papers = [{"id": p, "title": s["papers"][p]["title"], "year": s["papers"][p].get("year"),
+                       "snippet": s["papers"][p]["seen_text"].get("snippet")} for p in inc]
+            if inc:
+                draft = self.ask(s, "outline", {"papers": papers}, OutlineDraft, check=check,
+                                 fallback=lambda: OutlineDraft(sections=[{"section_id": "S1", "title": "Included studies",
+                                                                          "papers": inc}]))
+                draft = draft.model_dump(mode="json")
+            else:
+                draft = {"sections": [], "not_discussed": []}
+            outline = apply_outline_edits({"version": len(s["outlines"]) + 1, "paper_set_version": len(s["paper_sets"]) + 1,
+                                           "sections": draft["sections"], "not_discussed": draft["not_discussed"],
+                                           "source": "agent", "approved_by": None}, [], set(inc))
+        self.L(s, "outline", "node:outline", OutlineVersion(**outline))
+        return {"outline_draft": outline}
+
+    # ---------- G2 ----------
+    def gate_paper_set(self, s):
+        crit, version = self.active(s), s["active_version"]
+        outline = s["outline_draft"]
+        gate = paper_set_gate(s["turn"], s["g2_round"], version, crit, s["papers"], s["decisions"], s["status"],
+                              outline, s["coverage"], self.tools.state(), s["queries"], s["chased"], s["scope"])
+        resp, problem = self._gate_response(s, gate, s["g2_round"])
+        self._log_gate(s, gate, resp, problem)
+        edits = [e.model_dump(mode="json") for e in resp.edits]
+        decisions, scope, queries, notes = list(s["decisions"]), dict(s["scope"]), list(s["queries"]), list(s["notes"])
+        latest = latest_decisions(decisions, version)
+        for e in edits:
+            if e["op"] == "move":
+                old, v = latest[e["target"]], e["value"]
+                self.add_decision(s, decisions, "code:gate", paper_id=e["target"], criteria_version=version, actor="user",
+                                  verdict=v["to"], criterion_id=v.get("criterion_id"), category_id=old.get("category_id"),
+                                  rationale="Moved by the researcher at the paper-set gate.", supersedes=old["id"])
+            elif e["op"] == "set_scope":
+                scope[e["target"]] = e["value"]["in_scope"]
+        inc = included_ids(decisions, version)
+        outline = apply_outline_edits(outline, [e for e in edits if e["op"] in OUTLINE_OPS or e["op"] == "move"], set(inc))
+        if any(e["op"] in OUTLINE_OPS or e["op"] == "move" for e in edits):
+            outline["source"] = "gate"
+        gates = s["gates_this_turn"] + (1 if s["g2_round"] == 1 else 0)
+        expected = [e for e in edits if e["op"] == "expect_paper"]
+        if expected and s["g2_round"] < MAX_ROUNDS:                # an expected paper named: round 2
+            for e in expected:
+                text = " ".join(x for x in (e["value"]["title"], e["value"].get("author")) if x)
+                q = Query(id=f"Q{len(queries) + 1}", text=text, purpose="expected-paper", criteria_version=version,
+                          proposed_by="user", state="approved")
+                self.L(s, "query", "code:gate", q)
+                queries.append(q.model_dump(mode="json"))
+            return {"decisions": decisions, "scope": scope, "queries": queries, "outline_draft": outline,
+                    "g2_round": s["g2_round"] + 1, "gates_this_turn": gates, "g2_next": "retrieve"}
+        if expected:
+            notes.append("Expected papers named in the second round weren't looked up: " +
+                         "; ".join(e["value"]["title"] for e in expected))
+            self._auto_after_rounds(s, gate.gate_id)
+        latest = latest_decisions(decisions, version)
+        ps = PaperSetVersion(version=len(s["paper_sets"]) + 1, criteria_version=version, included=inc,
+                             unsure=[p for p, d in latest.items() if d["verdict"] == "unsure"],
+                             excluded_count=sum(d["verdict"] == "exclude" for d in latest.values()),
+                             approved_by=gate.gate_id)
+        self.L(s, "paper_set", "code:gate", ps)
+        outline = {**outline, "paper_set_version": ps.version, "approved_by": gate.gate_id}
+        self.L(s, "outline", "code:gate", OutlineVersion(**outline))
+        return {"decisions": decisions, "scope": scope, "queries": queries, "notes": notes, "gates_this_turn": gates,
+                "paper_sets": s["paper_sets"] + [ps.model_dump(mode="json")], "outlines": s["outlines"] + [outline],
+                "outline_draft": None, "g2_next": "draft"}
+
+    # ---------- draft ----------
+    def _evidence(self, paper: dict) -> list[dict]:
+        passages = paper["seen_text"].get("passages") or []
+        if passages:
+            return [{"pid": p["pid"], "text": p["text"]} for p in passages]
+        snip = paper["seen_text"].get("snippet")
+        return [{"pid": "snippet", "text": snip}] if snip else []
+
+    def draft(self, s):
+        if not s["paper_sets"] or not s["outlines"]:
+            return {"claims_draft": []}
+        outline, approved = s["outlines"][-1], set(s["paper_sets"][-1]["included"])
+        claims = []
+        for sec in outline["sections"]:
+            ids = [p for p in sec["papers"] if p in approved]
+            if not ids:
+                continue
+            papers = [{"id": p, "title": s["papers"][p]["title"], "year": s["papers"][p].get("year"),
+                       "evidence": [e for e in self._evidence(s["papers"][p]) if e["pid"] != "snippet"],
+                       "snippet": s["papers"][p]["seen_text"].get("snippet")} for p in ids]
+
+            def check(out, sec=sec):
+                if out.section_id != sec["section_id"]:
+                    return ["wrong section_id"]
+                full = out.full_claims()
+                errs = [f"cites papers outside the approved set: {cited_outside_set(full, approved)}"] \
+                    if cited_outside_set(full, approved) else []
+                for c in full:
+                    for ev in c.evidence:
+                        valid = {e["pid"] for e in self._evidence(s["papers"].get(ev.paper_id, {"seen_text": {}}))} \
+                            if ev.paper_id in s["papers"] else set()
+                        if ev.pid not in valid:
+                            errs.append(f"{c.id}: evidence {ev.pid} isn't linked text of {ev.paper_id}")
+                return errs
+
+            def fallback(sec=sec, ids=ids):
+                out = []
+                for k, p in enumerate(ids, 1):
+                    ev = self._evidence(s["papers"][p])
+                    out.append({"id": f"{sec['section_id']}-c{k}", "sentence":
+                                f"{plain(s['papers'][p]['title'])} ({s['papers'][p].get('year')}) [{p}].",
+                                "cited_ids": [p], "evidence": [{"paper_id": p, "pid": ev[0]["pid"] if ev else "snippet"}]})
+                return ClaimCheckOutput(section_id=sec["section_id"], claims=out)
+            out = self.ask(s, "draft", {"section_id": sec["section_id"], "title": sec["title"], "papers": papers},
+                           ClaimCheckOutput, check=check, fallback=fallback)
+            claims += [c.model_dump(mode="json") for c in out.full_claims()]
+        return {"claims_draft": claims}
+
+    # ---------- claim_check ----------
+    def claim_check(self, s):
+        notes, final = list(s["notes"]), []
+        by_sec: dict[str, list[dict]] = {}
+        for c in s.get("claims_draft") or []:
+            by_sec.setdefault(c["section_id"], []).append(c)
+        for sid, claims in by_sec.items():
+            linked = {p: self._evidence(s["papers"][p]) for c in claims for p in c["cited_ids"]}
+            neighbours = {p: self._neighbours(s, p) for p in linked}
+
+            def check(out, claims=claims):
+                ids = [c.id for c in out.claims]
+                errs = [] if sorted(ids) == sorted(c["id"] for c in claims) else ["claim ids don't match the draft"]
+                return errs + [f"{c.id}: no check" for c in out.claims if c.check is None or c.outcome is None]
+            out = self.ask(s, "claim_check", {"section_id": sid, "claims": claims, "linked": linked,
+                                              "neighbours": neighbours}, ClaimCheckOutput, check=check)
+            if out is None:
+                notes.append(f"Claims in {sid} weren't checked.")
+                final += claims
+                continue
+            for c in out.full_claims():
+                self.L(s, "claim", "node:claim_check", c)
+                if c.outcome != "removed" and c.check.verdict in ("supported", "not_a_claim"):
+                    final.append(c.model_dump(mode="json"))
+        return {"claims": final, "notes": notes}
+
+    def _neighbours(self, s, pid) -> list[dict]:
+        """Confusable neighbours, by code (skeleton: same first author, or similar titles)."""
+        me = s["papers"][pid]
+        out = []
+        for oid, o in s["papers"].items():
+            if oid == pid:
+                continue
+            same_author = me["authors"] and o["authors"] and me["authors"][0] == o["authors"][0]
+            t1, t2 = tokens(me["title"]), tokens(o["title"])
+            similar = t1 and t2 and len(t1 & t2) / len(t1 | t2) >= 0.5
+            if same_author or similar:
+                out.append({"id": oid, "text": self._evidence(o)[:1]})
+        return out[:3]
+
+    # ---------- answer_from_log ----------
+    def _match_refs(self, s, refs):
+        out = []
+        for ref in refs:
+            pid = ref if ref in s["papers"] else next(
+                (p for p, v in s["papers"].items() if norm(ref) and (norm(ref) == norm(v["title"]) or
+                                                                       norm(ref) in norm(v["title"]))), None)
+            out.append((ref, pid))
+        return out
+
+    def answer_from_log(self, s):
+        version, facts, notes = s["active_version"], [], list(s["notes"])
+        papers, decisions = dict(s["papers"]), list(s["decisions"])
+        crit = self.active(s)
+        texts = {c["id"]: c["text"] for c in (crit or {}).get("criteria", [])}
+        if s["route"] == "why_not":
+            for ref, pid in self._match_refs(s, s["paper_refs"]) or [("(no paper named)", None)]:
+                if pid is None:
+                    facts.append(self._never_seen(s, ref, papers, decisions, crit))
+                    continue
+                w = self.log.why(pid)
+                d = (w["latest"].get(version) or {}) if version else {}
+                how = ", ".join(w["found_by"]) or "an earlier step"
+                if not d:
+                    facts.append(f"[{pid}] was found ({how}) but not screened under v{version}.")
+                    continue
+                basis = (f"based on the {BASIS_NAME[d['basis']]}: \"{d['quote']}\"" if d.get("quote")
+                         else "with no quote")
+                crit_txt = f" under {d['criterion_id']} ({texts.get(d['criterion_id'], '')})" if d.get("criterion_id") else ""
+                facts.append(f"[{pid}] {papers[pid]['title']}: found by {how}; decision under v{version}: "
+                             f"{d['verdict']}{crit_txt} by {d['actor']}, {basis}."
+                             + (f" Reason: {d['reason']}." if d.get("reason") else ""))
+            notes.append("Adding a paper from a why-not answer (the one-item paper-set gate) isn't built yet.")
+        else:
+            for d in self.log.exclusions(version):
+                facts.append(f"[{d['paper_id']}] excluded under {d.get('criterion_id')} by {d['actor']}, based on the "
+                             f"{BASIS_NAME.get(d.get('basis'), 'record')}: \"{d.get('quote')}\".")
+            if version and version > 1:
+                for x in self.log.dropped(version - 1, version):
+                    facts.append(f"[{x['paper_id']}] dropped between v{version - 1} and v{version}.")
+        named = set(re.findall(r"\[([^\]\s]+)\]", " ".join(facts)))
+
+        def check(out):
+            stray = set(re.findall(r"\b[A-Z]\d{2,}\b", out.text)) - named - set(papers)
+            return (["empty answer"] if not out.text.strip() else []) + (
+                [f"names papers with no log entry: {sorted(stray)}"] if stray else [])
+        out = self.ask(s, "answer_from_log", {"question": s["user_message"], "facts": facts}, AnswerText,
+                       check=check, fallback=lambda: AnswerText(text=" ".join(facts)))
+        return {"answer": out.text, "papers": papers, "decisions": decisions, "notes": notes}
+
+    def _never_seen(self, s, ref, papers, decisions, crit) -> str:
+        """A paper the agent never saw: say so, search for it (from the reserve) and screen it now."""
+        try:
+            res = self.tools.search_papers(ref, None, 5, actor="code:answer", use_reserve=True)
+        except BudgetExhausted:
+            return f"I haven't seen \"{ref}\", and the tool budget for this turn is used up, so I couldn't search."
+        hits = res["results"]
+        if not hits:
+            return f"I haven't seen \"{ref}\"; a search for it now found nothing."
+        top = hits[0]
+        self.upsert(papers, top["id"], "snippet", top.get("title"), top.get("year"), top.get("venue"),
+                    top.get("snippet") or "")
+        if crit is None:
+            return f"I hadn't seen \"{ref}\"; searching now found [{top['id']}]."
+        self._screen_ids(s, [top["id"]], crit, decisions, papers, batch_prefix=80)
+        d = latest_decisions(decisions, crit["version"])[top["id"]]
+        return (f"I hadn't seen \"{ref}\" before. Searching now found [{top['id']}] {top.get('title')}; screened now: "
+                f"{d['verdict']}" + (f" under {d['criterion_id']}" if d.get("criterion_id") else "") + ".")
+
+    # ---------- respond ----------
+    def _report(self, s) -> str:
+        if not s["outlines"] or not s["claims"]:
+            return "No papers were approved for the review this turn, so there is no report yet."
+        claims = {}
+        for c in s["claims"]:
+            claims.setdefault(c["section_id"], []).append(c["sentence"])
+        parts = []
+        for sec in s["outlines"][-1]["sections"]:
+            if claims.get(sec["section_id"]):
+                parts.append(f"## {sec['title']}\n" + " ".join(claims[sec["section_id"]]))
+        cov = s.get("coverage") or {}
+        if cov:
+            q = cov.get("queries", [])
+            st = cov.get("status", {})
+            searches = ", ".join("{} ({} of {})".format(x["id"], x["returned"], x["total_matches"]) for x in q)
+            parts.append("## Methods and coverage\n"
+                         f"Searches: {searches or 'none'}. "
+                         f"Papers seen: {cov['seen']['full']} full records, {cov['seen']['snippet']} snippets, "
+                         f"{cov['seen']['title']} titles only. Status: {len(st.get('checked', []))} checked one by one, "
+                         f"{len(st.get('sweep_only', []))} covered only by the notice sweep, "
+                         f"{len(st.get('unchecked', []))} unchecked."
+                         + (" Frequently cited but not included: " + ", ".join(
+                             f"[{f['paper_id']}]" for f in cov["frequently_cited_not_included"]) + "."
+                            if cov.get("frequently_cited_not_included") else ""))
+        return "\n\n".join(parts)
+
+    def template_reply(self, s, why: str = "") -> str:
+        """The code reply when nothing else is available. Never empty."""
+        version = s.get("active_version")
+        latest = latest_decisions(s.get("decisions") or [], version)
+        inc = [p for p, d in latest.items() if d["verdict"] == "include"]
+        uns = [p for p, d in latest.items() if d["verdict"] == "unsure"]
+        lines = [f"I couldn't finish this turn{': ' + why if why else ''}.",
+                 f"Included so far: {', '.join(inc) or 'none'}.", f"Needs your call: {', '.join(uns) or 'none'}."]
+        if s.get("notes"):
+            lines.append("Not done: " + " ".join(s["notes"]))
+        return " ".join(lines)
+
+    def respond(self, s):
+        route = s.get("route") or "other"
+        body = self._report(s) if route in ("task", "criteria", "revise_text") else s.get("answer", "")
+        notes = list(dict.fromkeys(s["notes"]))
+        if s["budget_exhausted"]:
+            notes.append(f"The tool budget for this turn ran out ({self.tools.used} of {self.tools.cap} calls); "
+                         "the items above are what's left, and I can continue next turn.")
+        summary = {"route": route, "included": len(s["paper_sets"][-1]["included"]) if s["paper_sets"] else 0,
+                   "claims": len(s["claims"]), "not_done": notes}
+        intro = self.ask(s, "respond", {"turn": s["turn"], "summary": json.dumps(summary)}, AnswerText,
+                         fallback=lambda: AnswerText(text=""))
+        parts = [intro.text.strip(), (body or "").strip()]
+        if notes:
+            parts.append("Not done this turn:\n" + "\n".join(f"- {n}" for n in notes))
+        reply = "\n\n".join(p for p in parts if p)
+        if not reply.strip():
+            reply = self.template_reply(s, "the reply came back empty")
+        self.L(s, "agent_message", "node:respond", Message(text=reply))
+        self.L(s, "budget", "code:budget", BudgetEvent(**self.tools.state(), event="turn_end"))
+        return {"reply": reply, "messages": s["messages"] + [{"role": "assistant", "content": reply}]}

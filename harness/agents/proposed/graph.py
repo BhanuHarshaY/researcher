@@ -1,0 +1,50 @@
+"""The LangGraph StateGraph and the turn routing (DESIGN.md §2.1, §2.6)."""
+from __future__ import annotations
+
+from langgraph.graph import END, START, StateGraph
+
+from .gates import latest_decisions
+from .state import State
+
+NODES = ["intake", "criteria", "steer", "plan_queries", "gate_plan", "retrieve", "screen", "resolve", "status",
+         "coverage", "outline", "gate_paper_set", "draft", "claim_check", "answer_from_log", "respond"]
+
+
+def after_intake(s) -> str:
+    route = s["route"]
+    if route == "task":
+        return "criteria" if s["turn"] == 1 or not s["criteria"] else "plan_queries"   # "add more papers"
+    return {"criteria": "criteria", "why_not": "answer_from_log", "list_decisions": "answer_from_log",
+            "revise_text": "draft", "other": "respond"}[route]
+
+
+def after_steer(s) -> str:
+    return "plan_queries" if s["needs_search"] else "gate_plan"
+
+
+def after_coverage(s) -> str:
+    return "outline" if latest_decisions(s["decisions"], s["active_version"]) else "respond"
+
+
+def build_graph(pipeline, checkpointer):
+    g = StateGraph(State)
+    for name in NODES:
+        g.add_node(name, getattr(pipeline, name))
+    g.add_edge(START, "intake")
+    g.add_conditional_edges("intake", after_intake, ["criteria", "plan_queries", "answer_from_log", "draft", "respond"])
+    g.add_edge("criteria", "steer")
+    g.add_conditional_edges("steer", after_steer, ["plan_queries", "gate_plan"])
+    g.add_edge("plan_queries", "gate_plan")
+    g.add_conditional_edges("gate_plan", lambda s: s["g1_next"], ["criteria", "retrieve"])
+    g.add_edge("retrieve", "screen")
+    g.add_edge("screen", "resolve")
+    g.add_edge("resolve", "status")
+    g.add_edge("status", "coverage")
+    g.add_conditional_edges("coverage", after_coverage, ["outline", "respond"])
+    g.add_edge("outline", "gate_paper_set")
+    g.add_conditional_edges("gate_paper_set", lambda s: s["g2_next"], ["retrieve", "draft"])
+    g.add_edge("draft", "claim_check")
+    g.add_edge("claim_check", "respond")
+    g.add_edge("answer_from_log", "respond")
+    g.add_edge("respond", END)
+    return g.compile(checkpointer=checkpointer)

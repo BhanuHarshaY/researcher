@@ -5,6 +5,8 @@ services:
     env_file:
       - path: .env
         required: false
+    environment:
+      LANGSMITH_TRACING: "false"   # no LangSmith trace uploads from LangGraph (overrides .env)
     stdin_open: true   # human mode reads typed input
     tty: true
     working_dir: /app
