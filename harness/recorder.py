@@ -118,6 +118,22 @@ class Recorder:
             output_tokens=u.output_tokens,
         )
 
+    def llm_usage(self, role: str, result, turn: int | None = None) -> None:
+        """A `usage` event for a harness.llm client call, in the same shape as
+        usage() above (which the baseline uses, unchanged), plus provider, node
+        and attempts."""
+        u = result.usage
+        if role == "agent":
+            self.agent_input_tokens += u.input_tokens + u.cache_read_input_tokens + u.cache_creation_input_tokens
+            self.agent_output_tokens += u.output_tokens
+        self.event(
+            "usage", role=role, turn=turn, model=u.model, provider=u.provider, node=result.node,
+            stop_reason=result.stop_reason, attempts=result.attempts,
+            input_tokens=u.input_tokens, cache_read_input_tokens=u.cache_read_input_tokens,
+            cache_creation_input_tokens=u.cache_creation_input_tokens, output_tokens=u.output_tokens,
+            thinking_tokens=u.thinking_tokens,
+        )
+
     # ---------- files ----------
     def write_json(self, name: str, obj) -> None:
         with open(self.run_dir / name, "w") as f:

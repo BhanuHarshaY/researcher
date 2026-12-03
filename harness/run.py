@@ -4,12 +4,14 @@
   python -m harness.run --case case1_systematic_review --mode human --agent baseline
 
 Each run writes runs/<case>/<agent>/<mode>/<UTC timestamp>_<n>/ containing
-trajectory.json, reward.json, config.json and judgments.json (judge labels
-behind the metrics); in human mode also survey.json and interview_notes.md.
+trajectory.json, reward.json, config.json, judgments.json (judge labels
+behind the metrics) and cost.json (cost_usd from config/models.yaml prices);
+in human mode also survey.json and interview_notes.md.
 """
 from __future__ import annotations
 
 import argparse
+import json
 import sys
 import time
 import traceback
@@ -22,7 +24,8 @@ from .agents.baseline import PROMPT_PATH as BASELINE_PROMPT_PATH
 from .agents.baseline import BaselineAgent
 from .agents.proposed import ProposedAgent
 from .channel import run_conversation
-from .config import CASES_DIR, MAX_TOOL_CALLS, MAX_USER_TURNS, RUNS_DIR, load_models
+from .config import CASES_DIR, EFFORT, MAX_TOOL_CALLS, MAX_USER_TURNS, RUNS_DIR, load_models, resolve_models
+from .llm.pricing import run_cost
 from .metrics.score import score_run, write_scores
 from .recorder import Recorder, git_commit, now_iso, null_reward, sha256_file
 from .survey.survey import run_survey, write_interview_template
@@ -31,6 +34,26 @@ from .users.human_user import HumanUser
 from .users.sim_user import SimUser
 
 AGENTS = {"baseline": BaselineAgent, "proposed": ProposedAgent}
+# The baseline, sim user and judge call the Anthropic SDK directly (Claude tool calling,
+# stored runs on Claude), so they run only under provider: anthropic.
+ANTHROPIC_ONLY_AGENTS = {"baseline"}
+
+
+def provider_config(models: dict) -> dict:
+    """config.json fields for the provider (DESIGN.md §3.1, §6)."""
+    out = {"provider": models["provider"], "effort": EFFORT, "thinking_level": models["thinking_level"]}
+    if models["provider"] == "gemini":
+        out["google_genai_version"] = version("google-genai")
+    return out
+
+
+def write_cost(run_dir, prices: dict) -> dict:
+    """cost.json: agent + sim user + judge, from usage x prices_usd_per_mtok."""
+    cost = run_cost(run_dir, prices)
+    with open(run_dir / "cost.json", "w") as f:
+        json.dump(cost, f, indent=2)
+        f.write("\n")
+    return cost
 
 
 def load_case(case_name: str) -> dict:
@@ -110,6 +133,7 @@ def run_one(args, models: dict, case: dict, run_index: int) -> bool:
         "case_yaml_sha256": sha256_file(case["dir"] / "case.yaml"),
         "git_commit": git_commit(),
         "anthropic_sdk_version": version("anthropic"),
+        **provider_config(models),
         "max_tool_calls": MAX_TOOL_CALLS,
         "max_user_turns": MAX_USER_TURNS,
         "started_at": started.isoformat(timespec="seconds"),
@@ -156,6 +180,13 @@ def run_one(args, models: dict, case: dict, run_index: int) -> bool:
         except Exception as e:
             print(f"[run {run_index}] SCORING FAILED ({type(e).__name__}: {e}). "
                   f"Rescore later: python -m harness.metrics.score {recorder.run_dir}", file=sys.stderr)
+    try:
+        c = write_cost(recorder.run_dir, models["prices_usd_per_mtok"])
+        total = "n/a (no price for " + ", ".join(c["missing_prices"]) + ")" if c["cost_usd"] is None \
+            else f"${c['cost_usd']:.4f}"
+        print(f"[run {run_index}] cost: {total}", flush=True)
+    except Exception as e:  # a cost problem never fails a run
+        print(f"[run {run_index}] cost not computed ({type(e).__name__}: {e})", file=sys.stderr)
     return ok
 
 
@@ -174,7 +205,12 @@ def main(argv=None) -> int:
     if args.mode == "human" and args.runs != 1:
         p.error("human mode runs one session at a time (--runs 1)")
 
-    models = load_models()
+    models = resolve_models(load_models())
+    if args.agent in ANTHROPIC_ONLY_AGENTS and models["provider"] != "anthropic":
+        print(f"ERROR: --agent {args.agent} runs only with provider: anthropic (config/models.yaml has "
+              f"provider: {models['provider']}). It uses Claude tool calling, and its stored runs are on Claude.",
+              file=sys.stderr)
+        return 2
     case = load_case(args.case)
 
     failures = 0
