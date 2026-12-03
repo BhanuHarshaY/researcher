@@ -3,3 +3,5 @@ pyyaml==6.0.2
 pydantic==2.14.4
 jsonschema==4.26.0
 google-genai==3.7.0
+langgraph==1.2.25
+langgraph-checkpoint-sqlite==3.1.3

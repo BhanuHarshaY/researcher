@@ -28,12 +28,16 @@ import yaml
 from .agents.baseline import PROMPT_PATH as BASELINE_PROMPT_PATH
 from .agents.baseline import BaselineAgent
 from .agents.proposed import ProposedAgent
+from .agents.proposed.prompts import prompts_sha256
 from .channel import run_conversation
-from .config import CASES_DIR, EFFORT, MAX_TOOL_CALLS, MAX_USER_TURNS, RUNS_DIR, load_models, resolve_models
+from .config import (
+    CASES_DIR, EFFORT, MAX_TOOL_CALLS, MAX_USER_TURNS, PROVIDERS, RUNS_DIR, load_models, resolve_models,
+)
 from .llm.pricing import run_cost
 from .metrics.score import score_run, write_scores
 from .recorder import Recorder, git_commit, now_iso, null_reward, sha256_file
 from .survey.survey import run_survey, write_interview_template
+from .tools.budgeted import BudgetedTools
 from .tools.mock_search import MockSearch
 from .users.human_user import HumanUser
 from .users.sim_user import GATE_RULES_PATH, SimUser, sim_client
@@ -122,6 +126,18 @@ def check_provider(agent: str, models: dict) -> None:
             f"{models['provider']}). It uses Claude tool calling, and its stored runs are on Claude.")
 
 
+def build_agent(agent_name: str, models: dict, tools: MockSearch, recorder):
+    """The proposed agent gets the tools only through BudgetedTools (DESIGN.md §3.6)."""
+    if agent_name == "proposed":
+        return ProposedAgent(models, BudgetedTools(tools, recorder, cap=MAX_TOOL_CALLS), recorder)
+    return AGENTS[agent_name](models["agent_model"], tools, recorder, max_tool_calls=MAX_TOOL_CALLS)
+
+
+def proposed_config() -> dict:
+    """config.json fields for the proposed agent (DESIGN.md §3.1)."""
+    return {"proposed_prompts_sha256": prompts_sha256(), "langgraph_version": version("langgraph")}
+
+
 def default_user(mode: str, case: dict, tools, models: dict, recorder):
     if mode == "sim":
         return SimUser(
@@ -160,8 +176,8 @@ def run_session(case_name: str, mode: str, agent_name: str = "baseline", run_ind
     recorder = Recorder(run_dir, on_event=on_event)
     tools = MockSearch(case["corpus_path"], ranking=case["search_ranking"])
 
-    # Build the agent before creating the folder: the proposed stub fails here.
-    agent = AGENTS[agent_name](models["agent_model"], tools, recorder, max_tool_calls=MAX_TOOL_CALLS)
+    # Build the agent before creating the folder, so a setup failure leaves no empty folder.
+    agent = build_agent(agent_name, models, tools, recorder)
     user = (user_factory or default_user)(mode, case, tools, models, recorder)
 
     recorder.create_dir()
@@ -182,6 +198,7 @@ def run_session(case_name: str, mode: str, agent_name: str = "baseline", run_ind
         "anthropic_sdk_version": version("anthropic"),
         **provider_config(models),
         "sim_gate_rules_sha256": sha256_file(GATE_RULES_PATH),
+        **(proposed_config() if agent_name == "proposed" else {}),
         "max_tool_calls": MAX_TOOL_CALLS,
         "max_user_turns": MAX_USER_TURNS,
         "started_at": started.isoformat(timespec="seconds"),
@@ -251,12 +268,16 @@ def main(argv=None) -> int:
                    help="run_index of the first run (to add runs to an existing set, or run them in parallel)")
     p.add_argument("--no-score", action="store_true",
                    help="skip the judge; quality metrics stay null (rescore later with harness.metrics.score)")
+    p.add_argument("--provider", choices=PROVIDERS,
+                   help="override config/models.yaml's provider for this run (development, e.g. the fake "
+                        "_toy smoke run; final runs use anthropic). Recorded in config.json.")
     args = p.parse_args(argv)
 
     if args.mode == "human" and args.runs != 1:
         p.error("human mode runs one session at a time (--runs 1)")
 
-    models = resolve_models(load_models())
+    cfg = load_models()
+    models = resolve_models({**cfg, "provider": args.provider} if args.provider else cfg)
     try:
         check_provider(args.agent, models)
     except UnsupportedProvider as e:

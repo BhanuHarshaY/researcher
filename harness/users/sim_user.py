@@ -113,6 +113,9 @@ def sim_client(models: dict):
     """The sim user's client for resolve_models() output."""
     if models["provider"] == "anthropic":
         return anthropic_sim_client(models["sim_user_model"])
+    if models["provider"] == "fake":     # tier 0: approve every gate; /done once the script is over
+        return make_client("sim_user", models, fixtures={"sim_gate": {"action": "approve", "edits": [], "note": ""},
+                                                         "sim_user": DONE})
     return make_client("sim_user", models)
 
 

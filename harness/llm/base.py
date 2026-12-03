@@ -33,11 +33,13 @@ class LLMError(Exception):
 
 
 class LLMSchemaError(LLMError):
-    """The model's output didn't validate against the schema."""
+    """The model's output didn't validate against the schema. When it comes
+    from complete(), `result` carries the call's usage (the tokens were spent)."""
 
-    def __init__(self, message: str, raw_text: str = ""):
+    def __init__(self, message: str, raw_text: str = "", result: "LLMResult | None" = None):
         super().__init__(message)
         self.raw_text = raw_text
+        self.result = result
 
 
 class LLMStopped(LLMError):
@@ -191,7 +193,11 @@ class LLMClient(ABC):
             raise LLMRefusal(f"{node}: the model declined ({reply.stop_reason})", result)
         if reply.stop == "max_tokens":
             raise LLMTruncated(f"{node}: hit the output limit ({self.max_tokens} tokens)", result)
-        result.parsed = validate_output(reply.text, schema)
+        try:
+            result.parsed = validate_output(reply.text, schema)
+        except LLMSchemaError as e:
+            e.result = result
+            raise
         return result
 
     @abstractmethod

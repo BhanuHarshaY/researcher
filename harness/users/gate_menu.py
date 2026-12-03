@@ -258,7 +258,7 @@ class GateMenu:
         options = self.options()
         while True:
             self.say("")
-            self.say(f"  1. Approve as shown" + (f" (drops your {len(self.edits)} edit(s))" if self.edits else ""))
+            self.say(f"   1. Approve as shown" + (f" (drops your {len(self.edits)} edit(s))" if self.edits else ""))
             for k, (_, label) in enumerate(options, 2):
                 self.say(f"  {k:>2}. {label}")
             self.say("   s. Send my edits   u. Undo the last edit   n. Add a note   v. Show the card again")
