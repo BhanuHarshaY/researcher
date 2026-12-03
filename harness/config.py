@@ -5,6 +5,7 @@ name gets it through load_models().
 """
 from __future__ import annotations
 
+import os
 from pathlib import Path
 
 import yaml
@@ -25,6 +26,13 @@ SIM_USER_MAX_TOKENS = 16000  # includes the sim model's thinking tokens
 _REQUIRED_KEYS = ("agent_model", "sim_user_model", "judge_model", "temperature")
 
 
+PROVIDERS = ("anthropic", "gemini", "ollama", "fake")
+THINKING_LEVELS = ("minimal", "low", "medium", "high")
+DEFAULT_THINKING_LEVEL = {"gemini": "low"}   # development only; anthropic never gets one
+EFFORT = "api_default"   # OD7: no effort parameter is ever sent; recorded in config.json
+_ROLE_KEYS = ("agent_model", "sim_user_model", "judge_model")
+
+
 def load_models() -> dict:
     with open(MODELS_PATH) as f:
         cfg = yaml.safe_load(f)
@@ -32,3 +40,51 @@ def load_models() -> dict:
     if missing:
         raise ValueError(f"{MODELS_PATH} is missing keys: {missing}")
     return cfg
+
+
+def resolve_models(cfg: dict | None = None) -> dict:
+    """The provider and the models each role uses.
+
+    provider: anthropic (the default) returns the top-level models unchanged,
+    so the baseline, sim user and judge run exactly as before. Any other
+    provider takes its models from dev_models.<provider>.
+    """
+    cfg = load_models() if cfg is None else cfg
+    provider = cfg.get("provider", "anthropic")
+    if provider not in PROVIDERS:
+        raise ValueError(f"provider must be one of {PROVIDERS}, got {provider!r}")
+    if "thinking_level" in cfg:
+        raise ValueError("thinking_level is development-only: set it under dev_models.<provider>")
+    out = {"provider": provider, "temperature": cfg["temperature"], "thinking_level": None,
+           "prices_usd_per_mtok": cfg.get("prices_usd_per_mtok") or {}}
+    if provider == "anthropic":
+        out.update({k: cfg[k] for k in _ROLE_KEYS})
+        return out
+    dev = (cfg.get("dev_models") or {}).get(provider)
+    if not dev:
+        raise ValueError(f"provider {provider!r} needs dev_models.{provider} in {MODELS_PATH}")
+    missing = [k for k in _ROLE_KEYS if k not in dev]
+    if missing:
+        raise ValueError(f"dev_models.{provider} is missing {missing}")
+    out.update({k: dev[k] for k in _ROLE_KEYS})
+    level = dev.get("thinking_level", DEFAULT_THINKING_LEVEL.get(provider))
+    if level is not None and provider not in DEFAULT_THINKING_LEVEL:
+        raise ValueError(f"thinking_level isn't supported for provider {provider!r}")
+    if level is not None and level not in THINKING_LEVELS:
+        raise ValueError(f"thinking_level must be one of {THINKING_LEVELS}, got {level!r}")
+    out["thinking_level"] = level
+    return out
+
+
+def read_secret(name: str) -> str | None:
+    """An API key from the environment, else from the repo's .env. Never logged."""
+    if os.environ.get(name):
+        return os.environ[name]
+    env_file = REPO_ROOT / ".env"
+    if env_file.exists():
+        for line in env_file.read_text().splitlines():
+            if "=" in line and not line.lstrip().startswith("#"):
+                k, v = line.split("=", 1)
+                if k.strip() == name:
+                    return v.strip().strip('"').strip("'") or None
+    return None

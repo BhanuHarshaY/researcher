@@ -1,4 +1,28 @@
-agent_model: claude-sonnet-5-5   # baseline and proposed agent, same model
+provider: anthropic              # anthropic | gemini | ollama | fake; final runs: anthropic only
+agent_model: claude-sonnet-5-5   # proposed agent (all cases); case 3 and user-study baselines (OD1, OD23)
 sim_user_model: claude-sonnet-5-5 # simulated user
-judge_model: claude-sonnet-5-5 # claim-support judging in metrics
-temperature: 1.0                 # default; record in config.json
+judge_model: claude-sonnet-5-5   # claim-support judging in metrics
+temperature: 1.0                 # recorded in config.json; never sent (the API rejects sampling params)
+# The case 1-2 final baselines ran on claude-opus-5-5 (their config.json files say so) and are
+# never rerun (OD1). Don't change agent_model to reproduce them.
+
+dev_models:                      # used only when provider != anthropic (OD21); never for final runs
+  gemini:
+    agent_model: gemini-3.8-flash
+    judge_model: gemini-3.8-flash
+    sim_user_model: gemini-3.1-flash-lite
+    thinking_level: low          # development only (minimal | low | medium | high); never sent to anthropic
+  fake:                          # $0, no network, no API key (tier 0)
+    agent_model: fake
+    judge_model: fake
+    sim_user_model: fake
+
+prices_usd_per_mtok:             # paid tier, USD per 1M tokens; cost_usd = usage x these
+  claude-sonnet-5-5: {input: 2.00, output: 10.00, cache_write_5m: 2.50, cache_read: 0.10}
+  claude-opus-5-5: {input: 4.00, output: 20.00, cache_write_5m: 5.00, cache_read: 0.20}   # case 1-2 stored baselines (OD1)
+  # Gemini prices: standard paid tier, text input. Thinking tokens bill as output.
+  # 3.8 Flash: these prices run through 31 Dec 2026; Google's page lists $1.50 / $7.50 / $0.15 from 1 Jan 2027.
+  gemini-3.8-flash: {input: 0.75, output: 3.75, cache_read: 0.075}
+  # TO VERIFY: read from Google's Gemini API pricing page (aistudio.google.com/docs/pricing) on 2 Dec 2026.
+  gemini-3.1-flash-lite: {input: 0.25, output: 1.50, cache_read: 0.025, verify: true}
+  fake: {input: 0.0, output: 0.0}
