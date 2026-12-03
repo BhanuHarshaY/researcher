@@ -40,11 +40,20 @@ class LLMSchemaError(LLMError):
         self.raw_text = raw_text
 
 
-class LLMRefusal(LLMError):
+class LLMStopped(LLMError):
+    """The model stopped without a usable reply. `result` still carries the
+    usage and the raw response, so callers can record the call."""
+
+    def __init__(self, message: str, result: "LLMResult | None" = None):
+        super().__init__(message)
+        self.result = result
+
+
+class LLMRefusal(LLMStopped):
     """The model declined (Claude stop_reason 'refusal', Gemini safety block)."""
 
 
-class LLMTruncated(LLMError):
+class LLMTruncated(LLMStopped):
     """The output hit max_tokens before it was complete."""
 
 
@@ -71,6 +80,17 @@ class Usage:
 
 
 @dataclass
+class Reply:
+    """One attempt's reply, as a client's _call returns it."""
+    text: str                       # text blocks joined with ""
+    usage: Usage
+    stop_reason: str | None         # the provider's own value
+    stop: str = "ok"                # normalized: ok | refusal | max_tokens
+    blocks: list[str] = field(default_factory=list)   # the text blocks, unjoined
+    raw: Any = None                 # the provider's response object (not serialized)
+
+
+@dataclass
 class LLMResult:
     node: str
     text: str
@@ -79,6 +99,8 @@ class LLMResult:
     stop_reason: str | None = None
     attempts: int = 1
     request_hash: str = ""
+    blocks: list[str] = field(default_factory=list)
+    raw: Any = field(default=None, repr=False, compare=False)
     extra: dict = field(default_factory=dict)
 
 
@@ -130,6 +152,8 @@ def with_retries(call: Callable[[], Any], policy: RetryPolicy, sleep: Callable[[
             return call(), attempt
         except RetryableError as e:
             if attempt == policy.max_attempts:
+                if e.__cause__ is not None:      # out of retries: surface the provider's own error
+                    raise e.__cause__
                 raise
             delay = min(policy.base_delay_s * 2 ** (attempt - 1), policy.max_delay_s)
             delay *= 1 + rng.uniform(0, policy.jitter)
@@ -157,14 +181,22 @@ class LLMClient(ABC):
         """messages: [{"role": "user" | "assistant", "content": str}, ...], ending with a user turn.
         With a schema, `parsed` is a validated instance; otherwise `text` holds the reply."""
         check_messages(messages)
-        (text, parsed, usage, stop), attempts = with_retries(
+        reply, attempts = with_retries(
             lambda: self._call(node, system, messages, schema), self.retry, self.sleep, self.on_retry)
-        return LLMResult(node=node, text=text, parsed=parsed, usage=usage, stop_reason=stop,
-                         attempts=attempts, request_hash=request_hash(system, messages, schema))
+        result = LLMResult(node=node, text=reply.text, parsed=None, usage=reply.usage,
+                           stop_reason=reply.stop_reason, attempts=attempts,
+                           request_hash=request_hash(system, messages, schema),
+                           blocks=reply.blocks or [reply.text], raw=reply.raw)
+        if reply.stop == "refusal":
+            raise LLMRefusal(f"{node}: the model declined ({reply.stop_reason})", result)
+        if reply.stop == "max_tokens":
+            raise LLMTruncated(f"{node}: hit the output limit ({self.max_tokens} tokens)", result)
+        result.parsed = validate_output(reply.text, schema)
+        return result
 
     @abstractmethod
-    def _call(self, node: str, system: str, messages: list[dict], schema):
-        """One attempt: returns (text, parsed, Usage, stop_reason); raises RetryableError to retry."""
+    def _call(self, node: str, system: str, messages: list[dict], schema) -> Reply:
+        """One attempt; raises RetryableError to retry."""
 
 
 def check_messages(messages: list[dict]) -> None:

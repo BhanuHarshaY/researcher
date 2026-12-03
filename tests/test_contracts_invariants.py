@@ -284,6 +284,12 @@ class TestGateResponse(unittest.TestCase):
         ])
         self.assertEqual(response_errors(r, self.paper_gate), [])
 
+    def test_set_scope_on_the_paper_set_gate_uses_the_papers_categories(self):
+        ok = self.resp([{"op": "set_scope", "target": "K2", "value": {"in_scope": True}}])
+        self.assertEqual(response_errors(ok, self.paper_gate), [])
+        bad = self.resp([{"op": "set_scope", "target": "K7", "value": {"in_scope": True}}])
+        self.assertTrue(response_errors(bad, self.paper_gate))
+
     def test_wrong_gate(self):
         r = self.resp([], gate_id="gpaper_set-t2-r1")
         self.assertTrue(response_errors(r, self.paper_gate))

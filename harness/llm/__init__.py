@@ -13,7 +13,7 @@ from __future__ import annotations
 
 from ..config import AGENT_MAX_TOKENS, SIM_USER_MAX_TOKENS
 from .base import (
-    FORBIDDEN_REQUEST_FIELDS, LLMClient, LLMError, LLMRefusal, LLMResult, LLMSchemaError, LLMTruncated,
+    FORBIDDEN_REQUEST_FIELDS, LLMClient, LLMError, LLMRefusal, LLMResult, LLMSchemaError, LLMStopped, LLMTruncated,
     RetryableError, RetryPolicy, Usage, request_hash,
 )
 from .fake import FakeClient
@@ -38,7 +38,7 @@ def make_client(role: str, models: dict, **kw) -> LLMClient:
 
 
 __all__ = [
-    "FORBIDDEN_REQUEST_FIELDS", "FakeClient", "LLMClient", "LLMError", "LLMRefusal", "LLMResult",
+    "FORBIDDEN_REQUEST_FIELDS", "FakeClient", "LLMClient", "LLMError", "LLMRefusal", "LLMResult", "LLMStopped",
     "LLMSchemaError", "LLMTruncated", "RetryableError", "RetryPolicy", "Usage", "make_client",
     "request_hash",
 ]

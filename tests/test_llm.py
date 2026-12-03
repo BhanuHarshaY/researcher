@@ -525,7 +525,7 @@ class TestRunConfig(unittest.TestCase):
     def test_baseline_refuses_other_providers(self):
         from harness import run
         with mock.patch.object(run, "load_models", return_value=dict(CFG, provider="gemini")), \
-                mock.patch.object(run, "run_one", side_effect=AssertionError("must not start a run")):
+                mock.patch.object(run, "run_session", side_effect=AssertionError("must not start a run")):
             self.assertEqual(run.main(["--case", "_toy", "--mode", "sim", "--agent", "baseline"]), 2)
 
 

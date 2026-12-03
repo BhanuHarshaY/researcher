@@ -12,10 +12,7 @@ top_p, top_k, seed or any effort setting.
 from __future__ import annotations
 
 from ..config import AGENT_MAX_TOKENS, read_secret
-from .base import (
-    LLMClient, LLMError, LLMRefusal, LLMTruncated, RetryableError, Usage, check_no_forbidden_fields,
-    validate_output,
-)
+from .base import LLMClient, LLMError, Reply, RetryableError, Usage, check_no_forbidden_fields
 from .schema import to_gemini_schema
 
 RETRYABLE_CODES = {429, 503}
@@ -66,14 +63,12 @@ class GeminiClient(LLMClient):
             raise
         cand = (response.candidates or [None])[0]
         finish = str(getattr(cand, "finish_reason", None) or "").split(".")[-1] or None
-        if finish in ("SAFETY", "PROHIBITED_CONTENT", "BLOCKLIST", "SPII") or response.prompt_feedback \
-                and getattr(response.prompt_feedback, "block_reason", None):
-            raise LLMRefusal(f"{node}: blocked ({finish})")
-        if finish == "MAX_TOKENS":
-            raise LLMTruncated(f"{node}: hit max_output_tokens ({self.max_tokens})")
+        blocked = finish in ("SAFETY", "PROHIBITED_CONTENT", "BLOCKLIST", "SPII") or bool(
+            response.prompt_feedback and getattr(response.prompt_feedback, "block_reason", None))
+        stop = "refusal" if blocked else "max_tokens" if finish == "MAX_TOKENS" else "ok"
         text = response.text or ""
-        parsed = validate_output(text, schema)
-        return text, parsed, usage_from(response.usage_metadata, self.model), finish
+        return Reply(text=text, usage=usage_from(response.usage_metadata, self.model), stop_reason=finish,
+                     stop=stop, blocks=[text], raw=response)
 
 
 def usage_from(meta, model: str) -> Usage:

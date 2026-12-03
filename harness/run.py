@@ -7,6 +7,9 @@ Each run writes runs/<case>/<agent>/<mode>/<UTC timestamp>_<n>/ containing
 trajectory.json, reward.json, config.json, judgments.json (judge labels
 behind the metrics) and cost.json (cost_usd from config/models.yaml prices);
 in human mode also survey.json and interview_notes.md.
+
+run_session() is the one run function: this CLI calls it, and so will the
+Streamlit app (passing its own user_factory and survey).
 """
 from __future__ import annotations
 
@@ -15,8 +18,10 @@ import json
 import sys
 import time
 import traceback
+from dataclasses import dataclass
 from datetime import datetime, timezone
 from importlib.metadata import version
+from pathlib import Path
 
 import yaml
 
@@ -31,7 +36,7 @@ from .recorder import Recorder, git_commit, now_iso, null_reward, sha256_file
 from .survey.survey import run_survey, write_interview_template
 from .tools.mock_search import MockSearch
 from .users.human_user import HumanUser
-from .users.sim_user import SimUser
+from .users.sim_user import GATE_RULES_PATH, SimUser, sim_client
 
 AGENTS = {"baseline": BaselineAgent, "proposed": ProposedAgent}
 # The baseline, sim user and judge call the Anthropic SDK directly (Claude tool calling,
@@ -97,31 +102,73 @@ def sim_progress(run_index: int):
     return show
 
 
-def run_one(args, models: dict, case: dict, run_index: int) -> bool:
+@dataclass
+class RunResult:
+    ok: bool
+    run_dir: Path
+    config: dict
+    reward: dict
+    cost: dict | None = None
+
+
+class UnsupportedProvider(ValueError):
+    pass
+
+
+def check_provider(agent: str, models: dict) -> None:
+    if agent in ANTHROPIC_ONLY_AGENTS and models["provider"] != "anthropic":
+        raise UnsupportedProvider(
+            f"--agent {agent} runs only with provider: anthropic (config/models.yaml has provider: "
+            f"{models['provider']}). It uses Claude tool calling, and its stored runs are on Claude.")
+
+
+def default_user(mode: str, case: dict, tools, models: dict, recorder):
+    if mode == "sim":
+        return SimUser(
+            case["spec"], case["persona"], tools.papers, models["sim_user_model"], recorder,
+            max_user_turns=MAX_USER_TURNS, find_ids=tools.find_ids, client=sim_client(models),
+        )
+    return HumanUser(case["spec"])
+
+
+def terminal_survey(run_dir: Path, config: dict) -> None:
+    survey = run_survey(run_dir)
+    write_interview_template(run_dir, config, survey.get("participant_id"))
+
+
+def run_session(case_name: str, mode: str, agent_name: str = "baseline", run_index: int = 1, *,
+                models: dict | None = None, case: dict | None = None, user_factory=None, survey=None,
+                score: bool = True, on_event=None) -> RunResult:
+    """One run, from building the agent to cost.json. Every entry point calls
+    this (the terminal CLI below; the Streamlit app passes its own
+    user_factory and survey), so output folders, config.json and the survey
+    are the same everywhere (DESIGN.md §3.1).
+
+    user_factory(mode, case, tools, models, recorder) -> User; survey(run_dir,
+    config) runs after a successful human-mode session.
+    """
+    models = models or resolve_models(load_models())
+    check_provider(agent_name, models)
+    case = case or load_case(case_name)
     started = datetime.now(timezone.utc)
     run_dir = (
-        RUNS_DIR / args.case / args.agent / args.mode
+        RUNS_DIR / case_name / agent_name / mode
         / f"{started.strftime('%Y%m%dT%H%M%SZ')}_{run_index}"
     )
-    recorder = Recorder(run_dir, on_event=progress_printer if args.mode == "human" else sim_progress(run_index))
+    if on_event is None:
+        on_event = progress_printer if mode == "human" else sim_progress(run_index)
+    recorder = Recorder(run_dir, on_event=on_event)
     tools = MockSearch(case["corpus_path"], ranking=case["search_ranking"])
 
     # Build the agent before creating the folder: the proposed stub fails here.
-    agent = AGENTS[args.agent](models["agent_model"], tools, recorder, max_tool_calls=MAX_TOOL_CALLS)
-
-    if args.mode == "sim":
-        user = SimUser(
-            case["spec"], case["persona"], tools.papers, models["sim_user_model"], recorder,
-            max_user_turns=MAX_USER_TURNS, find_ids=tools.find_ids,
-        )
-    else:
-        user = HumanUser(case["spec"])
+    agent = AGENTS[agent_name](models["agent_model"], tools, recorder, max_tool_calls=MAX_TOOL_CALLS)
+    user = (user_factory or default_user)(mode, case, tools, models, recorder)
 
     recorder.create_dir()
     config = {
-        "case": args.case,
-        "mode": args.mode,
-        "agent": args.agent,
+        "case": case_name,
+        "mode": mode,
+        "agent": agent_name,
         "agent_model": models["agent_model"],
         "sim_user_model": models["sim_user_model"],
         "judge_model": models["judge_model"],
@@ -134,6 +181,7 @@ def run_one(args, models: dict, case: dict, run_index: int) -> bool:
         "git_commit": git_commit(),
         "anthropic_sdk_version": version("anthropic"),
         **provider_config(models),
+        "sim_gate_rules_sha256": sha256_file(GATE_RULES_PATH),
         "max_tool_calls": MAX_TOOL_CALLS,
         "max_user_turns": MAX_USER_TURNS,
         "started_at": started.isoformat(timespec="seconds"),
@@ -165,10 +213,12 @@ def run_one(args, models: dict, case: dict, run_index: int) -> bool:
         print(f"[run {run_index}] {'done' if ok else 'FAILED'}: {recorder.run_dir}", flush=True)
 
     # Failed runs keep null quality metrics (scoring a broken conversation would mislead).
-    if ok and args.mode == "human":
-        survey = run_survey(recorder.run_dir)
-        write_interview_template(recorder.run_dir, config, survey.get("participant_id"))
-    if ok and not args.no_score:
+    if ok and mode == "human":
+        (survey or terminal_survey)(recorder.run_dir, config)
+    if ok and score and models["provider"] != "anthropic":
+        print(f"[run {run_index}] not scored: the judge is Anthropic-only for now. "
+              f"Rescore later: python -m harness.metrics.score {recorder.run_dir}", flush=True)
+    elif ok and score:
         print(f"[run {run_index}] scoring with judge model {models['judge_model']}...", flush=True)
         try:
             reward, judgments = score_run(recorder.run_dir, cost=cost, case_dir=case["dir"])
@@ -180,14 +230,15 @@ def run_one(args, models: dict, case: dict, run_index: int) -> bool:
         except Exception as e:
             print(f"[run {run_index}] SCORING FAILED ({type(e).__name__}: {e}). "
                   f"Rescore later: python -m harness.metrics.score {recorder.run_dir}", file=sys.stderr)
+    run_cost_ = None
     try:
-        c = write_cost(recorder.run_dir, models["prices_usd_per_mtok"])
-        total = "n/a (no price for " + ", ".join(c["missing_prices"]) + ")" if c["cost_usd"] is None \
-            else f"${c['cost_usd']:.4f}"
+        run_cost_ = write_cost(recorder.run_dir, models["prices_usd_per_mtok"])
+        total = "n/a (no price for " + ", ".join(run_cost_["missing_prices"]) + ")" \
+            if run_cost_["cost_usd"] is None else f"${run_cost_['cost_usd']:.4f}"
         print(f"[run {run_index}] cost: {total}", flush=True)
     except Exception as e:  # a cost problem never fails a run
         print(f"[run {run_index}] cost not computed ({type(e).__name__}: {e})", file=sys.stderr)
-    return ok
+    return RunResult(ok=ok, run_dir=recorder.run_dir, config=config, reward=reward, cost=run_cost_)
 
 
 def main(argv=None) -> int:
@@ -206,21 +257,22 @@ def main(argv=None) -> int:
         p.error("human mode runs one session at a time (--runs 1)")
 
     models = resolve_models(load_models())
-    if args.agent in ANTHROPIC_ONLY_AGENTS and models["provider"] != "anthropic":
-        print(f"ERROR: --agent {args.agent} runs only with provider: anthropic (config/models.yaml has "
-              f"provider: {models['provider']}). It uses Claude tool calling, and its stored runs are on Claude.",
-              file=sys.stderr)
+    try:
+        check_provider(args.agent, models)
+    except UnsupportedProvider as e:
+        print(f"ERROR: {e}", file=sys.stderr)
         return 2
     case = load_case(args.case)
 
     failures = 0
     for i in range(args.start_index, args.start_index + args.runs):
         try:
-            ok = run_one(args, models, case, i)
+            result = run_session(args.case, args.mode, args.agent, i, models=models, case=case,
+                                 score=not args.no_score)
         except NotImplementedError as e:
             print(f"ERROR: {e}", file=sys.stderr)
             return 2
-        failures += 0 if ok else 1
+        failures += 0 if result.ok else 1
     return 1 if failures else 0
 
 

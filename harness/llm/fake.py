@@ -23,7 +23,7 @@ from typing import Any, Callable, Literal, get_args, get_origin
 from pydantic import BaseModel
 from pydantic_core import PydanticUndefined
 
-from .base import LLMClient, LLMSchemaError, RetryableError, Usage, request_hash, validate_output
+from .base import LLMClient, LLMSchemaError, Reply, RetryableError, Usage, request_hash
 
 
 class FakeFixtureMissing(LLMSchemaError):
@@ -54,11 +54,10 @@ class FakeClient(LLMClient):
         if len(self.calls) <= self.fail_first:
             raise RetryableError("fake rate limit (429)", retry_after=None)
         text = self._output_text(node, req, schema)
-        parsed = validate_output(text, schema)
         prompt = system + "".join(m["content"] for m in messages)
         usage = Usage(provider=self.provider, model=self.model,
                       input_tokens=_tokens(prompt), output_tokens=_tokens(text))
-        return text, parsed, usage, "end_turn"
+        return Reply(text=text, usage=usage, stop_reason="end_turn", blocks=[text])
 
     def _output_text(self, node, req, schema) -> str:
         key = (node, req["request_hash"])

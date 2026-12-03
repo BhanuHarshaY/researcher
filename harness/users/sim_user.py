@@ -12,18 +12,34 @@
 - Otherwise the LLM persona decides whether to continue or send /done.
 - The sim user never sees the gold set, traps or metrics: only the persona,
   the task goal and the conversation transcript.
+- Gates (answer_gate): an LLM answers each gate following
+  shared/sim_gate_rules.md. The answer is checked with the contracts'
+  response_errors(); an invalid answer gets one retry, then becomes approve
+  (logged as sim_gate_fallback). Gates and answers go into the transcript but
+  never advance the turn count or the script.
 
-No `temperature` / `thinking` / `effort` params are sent (model defaults apply;
-see harness/agents/baseline.py for why temperature is not sent).
+Model calls go through harness/llm, so the sim user runs on any provider.
+Under provider: anthropic its chat requests are exactly the ones it sent
+before (model, max_tokens, system, messages; no cache_control; the SDK's own
+5 retries) and its usage events are recorded the same way. No `temperature` /
+`thinking` / `effort` params are sent (model defaults apply; see
+harness/agents/baseline.py for why temperature is not sent).
 """
 from __future__ import annotations
 
+import json
 import re
 
-import anthropic
+from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
 from ..channel import DONE, User
-from ..config import SIM_USER_MAX_TOKENS
+from ..config import REPO_ROOT, SIM_USER_MAX_TOKENS
+from ..contracts import GateEdit, GateResponse, response_errors
+from ..llm import LLMSchemaError, LLMStopped, LLMTruncated, RetryPolicy, make_client
+from ..llm.anthropic_client import AnthropicClient
+
+GATE_RULES_PATH = REPO_ROOT / "shared" / "sim_gate_rules.md"
+GATE_ATTEMPTS = 2      # one retry after an invalid answer, then approve
 
 _PLACEHOLDER_RE = re.compile(r"\{(title|id):([^{}]+)\}")
 
@@ -68,15 +84,51 @@ def render_template(template: str, papers: dict, cited: set[str] | frozenset = f
     return _PLACEHOLDER_RE.sub(sub, template), targets
 
 
+GATE_SYSTEM_SUFFIX = """
+
+# Gates
+Sometimes the assistant shows you a gate instead of a chat reply: a card asking you to approve its plan (criteria and searches) or its paper set and outline. A gate is not a chat turn. Answer it by following the gate rules below exactly, using only the actions and edit ops the gate lists and only ids that appear in the gate. Reply with JSON: action, edits, note (at most one sentence; may be empty).
+
+# Gate rules
+{rules}
+"""
+
+
+class SimGateAnswer(BaseModel):
+    """What the sim user's LLM writes for a gate; code adds gate_id and responder."""
+
+    model_config = ConfigDict(extra="forbid")
+    action: str = Field(description="approve or edit")
+    edits: list[GateEdit] = []
+    note: str = ""
+
+
+def anthropic_sim_client(model: str) -> AnthropicClient:
+    """The sim user's original request settings: no cache_control, the SDK's own retries."""
+    return AnthropicClient(model, max_tokens=SIM_USER_MAX_TOKENS, cache=False, sdk_max_retries=5,
+                           retry=RetryPolicy(max_attempts=1))
+
+
+def sim_client(models: dict):
+    """The sim user's client for resolve_models() output."""
+    if models["provider"] == "anthropic":
+        return anthropic_sim_client(models["sim_user_model"])
+    return make_client("sim_user", models)
+
+
+def load_gate_rules() -> str:
+    return GATE_RULES_PATH.read_text()
+
+
 class SimUser(User):
     source = "sim"
 
     def __init__(self, case: dict, persona: str, papers: dict, model: str, recorder, max_user_turns: int,
-                 find_ids=None):
+                 find_ids=None, client=None, gate_rules: str | None = None):
         self.case = case
         self.papers = papers
         self.find_ids = find_ids or (lambda text: [])
-        self.model = model
+        self.model = client.model if client is not None else model
         self.recorder = recorder
         self.max_user_turns = max_user_turns
         self.followups = {
@@ -89,7 +141,8 @@ class SimUser(User):
         self.system = SIM_SYSTEM_TEMPLATE.format(
             persona=persona.strip(), goal=case["goal"].strip(), done=DONE
         )
-        self.client = anthropic.Anthropic(max_retries=5)
+        self.client = client if client is not None else anthropic_sim_client(model)
+        self._gate_rules = gate_rules
         self.transcript: list[tuple[str, str]] = []  # (speaker, text)
         self.turn = 0  # user messages sent so far
 
@@ -124,23 +177,92 @@ class SimUser(User):
             f"You can send at most {remaining} more message(s). "
             f"Write your next message to the assistant, or exactly {DONE} if you are finished."
         )
-        response = self.client.messages.create(
-            model=self.model,
-            max_tokens=SIM_USER_MAX_TOKENS,
-            system=self.system,
-            messages=[{"role": "user", "content": prompt}],
-        )
-        self.recorder.usage("sim_user", self.model, response, turn=self.turn + 1)
-        text = "\n".join(b.text for b in response.content if b.type == "text").strip()
+        truncated = refused = False
+        try:
+            result = self.client.complete("sim_user", self.system, [{"role": "user", "content": prompt}])
+        except LLMStopped as e:          # refusal or max_tokens: still recorded, then handled below
+            if e.result is None:
+                raise
+            result, truncated, refused = e.result, isinstance(e, LLMTruncated), not isinstance(e, LLMTruncated)
+        self._record_usage(result, turn=self.turn + 1)
+        text = "\n".join(result.blocks).strip()
         text = text.strip('"').strip()
-        if response.stop_reason == "max_tokens":
+        if truncated:
             # Never let a truncated reply pass silently as /done: fail the run instead.
             self.recorder.event("sim_user_error", stop_reason="max_tokens", raw=text)
             raise RuntimeError("sim user hit max_tokens before writing a reply")
-        if response.stop_reason == "refusal" or not text or text.lower().startswith(DONE):
+        if refused or not text or text.lower().startswith(DONE):
             self.recorder.event(
-                "sim_user_decision", decision="done", stop_reason=response.stop_reason, raw=text
+                "sim_user_decision", decision="done", stop_reason=result.stop_reason, raw=text
             )
             return None
         self.recorder.event("sim_user_decision", decision="continue")
         return self._send(text)
+
+    # ---------- shared ----------
+    def _record_usage(self, result, turn: int) -> None:
+        if self.client.provider == "anthropic" and result.raw is not None:
+            self.recorder.usage("sim_user", self.model, result.raw, turn=turn)   # the event it always wrote
+        else:
+            self.recorder.llm_usage("sim_user", result, turn=turn)
+
+    # ---------- gates ----------
+    @property
+    def gate_rules(self) -> str:
+        if self._gate_rules is None:
+            self._gate_rules = load_gate_rules()
+        return self._gate_rules
+
+    def answer_gate(self, gate) -> GateResponse:
+        """Answer a gate with the LLM, following the gate rules. Doesn't advance
+        the turn count or the script (SG8)."""
+        system = self.system + GATE_SYSTEM_SUFFIX.format(rules=self.gate_rules.strip())
+        convo = "\n\n".join(f"=== {who} ===\n{text}" for who, text in self.transcript)
+        messages = [{"role": "user", "content": (
+            f"Conversation so far:\n\n{convo}\n\n=== End of conversation ===\n\n"
+            f"The assistant now shows you this gate (not a chat turn):\n\n{gate.text}\n\n"
+            f"Allowed actions: {', '.join(gate.allowed_actions)}. "
+            f"Allowed edit ops: {', '.join(gate.edit_ops) or 'none'}.\nAnswer the gate.")}]
+        errors: list[str] = []
+        response = None
+        for attempt in range(1, GATE_ATTEMPTS + 1):
+            try:
+                result = self.client.complete("sim_gate", system, messages, schema=SimGateAnswer)
+            except (LLMSchemaError, LLMStopped) as e:
+                if getattr(e, "result", None) is not None:
+                    self._record_usage(e.result, turn=self.turn)
+                errors = [f"{type(e).__name__}: {e}"]
+                messages = messages + [{"role": "assistant", "content": getattr(e, "raw_text", "") or "(no answer)"},
+                                       {"role": "user", "content": self._retry_note(errors)}]
+                continue
+            self._record_usage(result, turn=self.turn)
+            ans = result.parsed
+            try:
+                response = GateResponse(gate_id=gate.gate_id, action=ans.action, edits=ans.edits,
+                                        note=ans.note, responder="sim")
+                errors = response_errors(response, gate)
+            except ValidationError as e:
+                response, errors = None, [f"{err['loc']}: {err['msg']}" for err in e.errors()]
+            if not errors:
+                break
+            response = None
+            messages = messages + [{"role": "assistant", "content": result.text},
+                                   {"role": "user", "content": self._retry_note(errors)}]
+        if response is None:
+            self.recorder.event("sim_gate_fallback", gate_id=gate.gate_id, attempts=GATE_ATTEMPTS, errors=errors)
+            response = GateResponse(gate_id=gate.gate_id, action="approve", responder="sim")
+        self.transcript.append(("Assistant (gate)", gate.text))
+        self.transcript.append(("Researcher (you, gate answer)", describe_answer(response)))
+        return response
+
+    @staticmethod
+    def _retry_note(errors: list[str]) -> str:
+        return ("That gate answer isn't valid: " + "; ".join(errors[:5])
+                + ". Answer the same gate again, using only its allowed actions, edit ops and ids.")
+
+
+def describe_answer(response: GateResponse) -> str:
+    if response.action == "approve":
+        return "approve" + (f" ({response.note})" if response.note else "")
+    edits = json.dumps([e.model_dump(mode="json", exclude_none=True) for e in response.edits])
+    return f"edit: {edits}" + (f" ({response.note})" if response.note else "")
