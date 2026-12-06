@@ -1,16 +1,17 @@
 """Streamlit page for human mode (DESIGN.md §3.4, §5).
 
-Phase 0 (this file now): a preview of the gate cards on the sample gates in
-design/samples/gate_messages.json. Nothing is sent to an agent; a submitted
-card shows the GateResponse it would send, so the cards can be checked against
-the contracts before the StreamlitUser and the shared run function exist.
+Two views, picked in the sidebar:
+- Session: the chat view (chat.py). It runs the shared run function in a
+  background thread with a StreamlitUser, and shows G1 and G2 as cards in the
+  conversation. The baseline uses the same view and never shows a card (OD13).
+- Gate preview: the cards on the sample gates in
+  design/samples/gate_messages.json. Nothing is sent to an agent; a submitted
+  card shows the GateResponse it would send.
 
     streamlit run harness/ui/app.py
     streamlit run harness/ui/app.py -- --gates path/to/gate_messages.json
 
-Phase 1 replaces the preview with the chat view, which runs the shared run
-function in a background thread with a StreamlitUser. The baseline uses the
-same chat view and simply never shows gate cards (OD13).
+One participant session per server process (DESIGN.md §3.4).
 """
 from __future__ import annotations
 
@@ -52,8 +53,19 @@ def load_gates(path: str):
 
 def main():
     args = parse_args(sys.argv[1:])
-    st.set_page_config(page_title="Gate cards preview", layout="wide")
+    st.set_page_config(page_title="Literature review", layout="wide")
+    with st.sidebar:
+        view = st.radio("View", ["Session", "Gate preview"], horizontal=True,
+                        disabled="ui" in st.session_state,
+                        help="Gate preview is off while a session is open")
+    if view == "Session":
+        from harness.ui.chat import render_session_page
+        render_session_page()
+    else:
+        preview(args)
 
+
+def preview(args):
     gates, errors = load_gates(str(args.gates))
     for e in errors:
         st.error(e)
@@ -64,7 +76,7 @@ def main():
               for g in gates}
     with st.sidebar:
         st.header("Gate cards preview")
-        st.caption("Phase 0: sample gates only. Nothing is sent to an agent.")
+        st.caption("Sample gates only. Nothing is sent to an agent.")
         choice = st.radio("Gate", list(labels), format_func=labels.get)
         st.caption(f"Source: `{args.gates.name}`")
         reset = st.button("Reset this card")
