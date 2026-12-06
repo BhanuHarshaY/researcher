@@ -108,11 +108,15 @@ def section_rows(gate) -> list[dict]:
 
 
 def scope_rows(gate) -> list[dict]:
-    """Scope toggles for the paper-set card. ``response_errors`` only accepts
-    set_scope on a category item in the gate, and PaperSetGate items are
-    papers and sections only, so this is empty until the contract adds
-    category items to G2."""
-    return category_rows(gate)
+    """Scope toggles for the paper-set card. G2 has no category items: its
+    categories are the papers' category_id (as in response_errors). A category
+    is in scope when any of its papers is outside the 'out_of_scope' group,
+    the same rule as the terminal gate menu (harness/users/gate_menu.py)."""
+    seen: dict[str, bool] = {}
+    for p in gate.papers():
+        if p.category_id:
+            seen[p.category_id] = seen.get(p.category_id, False) or p.group != "out_of_scope"
+    return [{"id": k, "in_scope": v} for k, v in sorted(seen.items(), key=lambda kv: _id_number(kv[0]))]
 
 
 def status_label(status) -> str:

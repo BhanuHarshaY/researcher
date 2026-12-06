@@ -156,9 +156,14 @@ class TestPaperSetCard(unittest.TestCase):
         self.assertEqual(res.edits, [{"op": "expect_paper", "value": {"title": "Roediger & Karpicke 2006"}}])
         self.assertEqual(ge.build_response(self.gate, res.edits)[1], [])
 
-    def test_no_scope_toggles_without_category_items(self):
-        # G2 lists set_scope, but its items carry no categories for it to target
-        self.assertEqual(ge.scope_rows(self.gate), [])
+    def test_scope_toggles_come_from_the_papers(self):
+        scopes = ge.scope_rows(self.gate)
+        self.assertEqual(scopes, [{"id": "K1", "in_scope": True}, {"id": "K2", "in_scope": False},
+                                  {"id": "K3", "in_scope": False}])
+        scopes[2]["in_scope"] = True
+        res = self.edits(scopes, None)
+        self.assertEqual(res.edits, [{"op": "set_scope", "target": "K3", "value": {"in_scope": True}}])
+        self.assertEqual(ge.build_response(self.gate, res.edits)[1], [])
 
     def test_two_sentence_note_is_refused(self):
         response, problems = ge.build_response(self.gate, [], note="One. Two.")

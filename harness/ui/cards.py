@@ -209,9 +209,13 @@ def _paper_set_tables(gate):
 
     scopes = None
     if ge.scope_rows(gate) and can_edit and "set_scope" in allowed:
-        st.markdown("**Categories**")
-        scopes = _editor(ge.scope_rows(gate), _state(gate, "scopes"),
-                         {"in_scope": st.column_config.CheckboxColumn("In scope")}, disabled=["id", "label"])
+        st.markdown("**Categories** · untick a category to put its papers outside your scope")
+        scopes = _editor(
+            ge.scope_rows(gate), _state(gate, "scopes"),
+            {"id": st.column_config.TextColumn("Category", width="small"),
+             "in_scope": st.column_config.CheckboxColumn("In scope", width="small")},
+            disabled=["id"], order=["id", "in_scope"],
+        )
 
     expected = []
     if can_edit and "expect_paper" in allowed:
