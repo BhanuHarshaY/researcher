@@ -118,17 +118,18 @@ def grounded_share(text: str, source_words: set[str]) -> float:
     return len(words & source_words) / len(words)
 
 
-def leaked_words(texts: list[str], future_messages: list[str], researcher_messages: list[str]) -> set[str]:
+def leaked_words(texts: list[str], future_messages: list[str], shown: list[str]) -> set[str]:
     """Words in texts that come from a scripted message not sent yet (SG2).
 
-    A word counts only if a not-yet-sent scripted message contains it, the
-    researcher hasn't used it in any message so far, it is at least
-    LEAK_MIN_CHARS long and it isn't in GENERIC_WORDS. Placeholders such as
-    {title:...} are dropped first: the sim user can't know which paper fills them.
+    A word counts only if a not-yet-sent scripted message contains it, none
+    of the `shown` texts (what the conversation has shown so far) uses it, it
+    is at least LEAK_MIN_CHARS long and it isn't in GENERIC_WORDS.
+    Placeholders such as {title:...} are dropped first: the sim user can't
+    know which paper fills them.
     """
-    said = set().union(*(_words(m) for m in researcher_messages))
+    seen = set().union(*(_words(m) for m in shown))
     future = set().union(*(_words(_PLACEHOLDER_RE.sub(" ", m)) for m in future_messages))
-    distinctive = {w for w in future - said if len(w) >= LEAK_MIN_CHARS and w not in _GENERIC}
+    distinctive = {w for w in future - seen if len(w) >= LEAK_MIN_CHARS and w not in _GENERIC}
     return set().union(*(_words(t) for t in texts)) & distinctive
 
 
@@ -140,11 +141,9 @@ def first_sentence(text: str) -> str:
 
 # ---------- the rules ----------
 
-def _edit_texts(edit, category_labels: dict[str, str]) -> list[str]:
+def _edit_texts(edit) -> list[str]:
     """Free text an edit carries, for the SG2 check."""
     texts = [getattr(edit.value, k, None) for k in ("text", "title", "author")]
-    if edit.op == "set_scope" and edit.target in category_labels:
-        texts.append(category_labels[edit.target])
     return [t for t in texts if isinstance(t, str)]
 
 
@@ -217,7 +216,12 @@ def rule_errors(gate, response: GateResponse, *, said: list[str], future: list[s
     if outline > MAX_OUTLINE_EDITS:
         problems.append(f"SG9: {outline} outline edits; at most {MAX_OUTLINE_EDITS} per card")
 
-    texts = [response.note] + [t for e in response.edits for t in _edit_texts(e, labels)]
-    if leak := leaked_words(texts, future, said):
+    # SG2. The note and an edit's text may reuse words the conversation has shown: the
+    # researcher's messages, this card and earlier ones. A scope change is checked against
+    # the researcher's words only, since its category label is always on the card.
+    texts = [response.note] + [t for e in response.edits for t in _edit_texts(e)]
+    scoped = [labels[e.target] for e in response.edits if e.op == "set_scope" and e.target in labels]
+    leak = leaked_words(texts, future, [*said, gate.text, *earlier_cards]) | leaked_words(scoped, future, said)
+    if leak:
         problems.append(f"SG2: uses words from a later scripted message: {', '.join(sorted(leak))}")
     return problems

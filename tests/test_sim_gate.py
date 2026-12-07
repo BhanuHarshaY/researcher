@@ -205,15 +205,33 @@ class TestRules(unittest.TestCase):
         self.assertEqual(leaked_words(["Please keep the relevant studies on university courses"], later, said),
                          set())
         self.assertEqual(leaked_words(["missing X1"], later, said), set())
-        # The label of a category whose scope is changed counts too.
+        # The label of a category whose scope is changed counts too, although the card shows
+        # it: changing scope to match a later message is what SG2 rules out.
         d = copy.deepcopy(SAMPLES["gates"][0])
         _item(d, "K1")["label"] = "Evening lecture study"
+        d["text"] = d["text"].replace("Undergraduate course study", "Evening lecture study")
         plan = GATE_ADAPTER.validate_python(d)
         scope = answer(plan, ("set_scope", "K1", {"in_scope": False}))
         self.assertEqual(rules_of(problems(plan, scope, said, later)), {"SG2"})
         # So does a section title, even when the researcher's words cover the rest of it.
         section = answer(PAPER_SET, ("add_section", "S3", {"title": "Quizzing in evening lectures"}))
         self.assertIn("SG2", rules_of(problems(PAPER_SET, section, said + ["quizzing in lectures"], later)))
+
+    def test_sg2_words_a_card_has_shown_are_not_leaks(self):
+        said = ["Map the research on quizzing in university courses."]
+        later = ["Now keep only the STEM studies that report exam performance."]
+        echo = "The STEM performance searches look right."
+        self.assertEqual(leaked_words([echo], later, said), {"stem", "performance"})
+        self.assertEqual(problems(PLAN, answer(PLAN, note=echo), said, later), [])     # this card shows them
+        # On a later card, what an earlier card showed counts too.
+        note = answer(PAPER_SET, note="The STEM courses look well covered.")
+        self.assertEqual(rules_of(problems(PAPER_SET, note, said, later)), {"SG2"})
+        self.assertEqual(problems(PAPER_SET, note, said, later, cards=[PLAN.text]), [])
+        # An edit may keep the card's wording.
+        said = ["Map the research on retrieval practice, quizzing and practice testing in university courses."]
+        text = "Retrieval practice: quizzing, practice testing or flashcard retrieval"
+        edit = answer(PLAN, ("edit_criterion", "C2", {"text": text}))
+        self.assertEqual(problems(PLAN, edit, said, ["Drop the flashcard studies."]), [])
 
     def test_first_sentence(self):
         self.assertEqual(first_sentence("Looks right.  Thanks for the plan! More text."), "Looks right.")

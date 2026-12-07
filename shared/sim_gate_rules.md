@@ -41,7 +41,7 @@ freeze means rerunning every proposed run (fairness rule F9).
 | An expected paper was already named in the researcher's own messages (the same 60% test, over title and author) | SG5 |
 | A one-paper card gets no edit other than moving that paper to exclude | SG5 |
 | No `remove_section` or `reorder_sections`; at most 2 outline edits per card; a new or renamed section's title passes the same 60% test | SG9 |
-| No word from a scripted message that hasn't been sent yet, and that the researcher hasn't used, appears in the note, an edit's text or title, or the label of a category whose scope is changed | SG2 |
+| No word from a scripted message that hasn't been sent yet appears in the note or an edit's text or title unless the conversation has shown it (the researcher's messages, this card or an earlier one), or in the label of a category whose scope is changed unless the researcher has used it (the card always shows that label) | SG2 |
 | Round 2 or later: approve | SG6 |
 
 The 60% test and the SG2 word check ignore case and plurals, and the SG2
@@ -52,7 +52,8 @@ can't know which paper fills them.
 
 ## Changes from DESIGN.md §3.5 (for team review)
 
-These need team agreement and a DESIGN.md §12 entry before the freeze.
+These need team agreement before the freeze. DESIGN.md §12 logs them (the
+7 Dec 2026 entry).
 
 1. **SG2 says what "later" covers.** A persona can describe plans that the
    script only reveals later, such as a narrowing or a paper to ask about. The
