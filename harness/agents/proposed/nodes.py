@@ -680,8 +680,20 @@ class Pipeline:
                     flagged[pid] = (c["id"], c["title"], "get_citations")
         status_crit = next((c["id"] for c in crit["criteria"] if c["field"] == "status" and c["kind"] == "exclude"), None)
         unchecked = []
+        latest_now = latest_decisions(decisions, version)
         for pid in inc:
             if pid in carried:
+                # No new calls and no new status entry, but a status exclusion added since (a new criteria
+                # version) still applies to the carried-forward result.
+                prior = status[pid]
+                if (status_crit and prior["result"] in STATUS_FLAGS
+                        and (latest_now.get(pid) or {}).get("verdict") != "exclude"):
+                    found = ("Journal version found" if prior["result"] == "superseded" else "Notice found")
+                    self.add_decision(s, decisions, "code:status", paper_id=pid, criteria_version=version,
+                                      actor="status", verdict="exclude", criterion_id=status_crit,
+                                      quote=words(s["papers"][pid]["title"], 40), basis="title", quote_verified=True,
+                                      category_id=None, rationale=f"{found}: {prior['evidence_id']} "
+                                                                  f"(status checked on turn {prior['checked_turn']}).")
                 continue
             if pid in superseded:
                 check = StatusCheck(paper_id=pid, checked_turn=s["turn"], result="superseded", method="title_search",

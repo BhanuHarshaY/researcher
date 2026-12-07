@@ -7,8 +7,8 @@ Every turn starts from the state the capped run reaches, so what earlier turns l
 | Case | Turn | Intent | Needed (search/chase/records/status = total) | Used under the split | Left undone |
 |---|---|---|---|---|---|
 | case1_systematic_review | 1 | task | 10/5/13/49 = **77** | 10/5/13/8 = 36 of 36 | 41 status sweep only |
-| case1_systematic_review | 2 | criteria | 6/5/2/50 = **63** | 6/5/2/23 = 36 of 36 | 27 status sweep only |
-| case1_systematic_review | 3 | criteria | 0/5/0/29 = **34** | 0/5/0/29 = 34 of 36 | nothing |
+| case1_systematic_review | 2 | criteria | 6/5/2/46 = **59** | 6/5/2/23 = 36 of 36 | 23 status sweep only |
+| case1_systematic_review | 3 | criteria | 0/5/0/23 = **28** | 0/5/0/23 = 28 of 36 | nothing |
 | case1_systematic_review | 4 | why_not | 0 (+2 from the reserve) | 0 (+2 reserve) | nothing |
 | case1_systematic_review | 5 | list_decisions | 0/0/0/0 = **0** | 0/0/0/0 = 0 of 36 | nothing |
 | case2_related_work | 1 | task | 10/5/5/35 = **55** | 10/5/5/16 = 36 of 36 | 19 status sweep only |

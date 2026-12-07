@@ -25,7 +25,8 @@ The planned steps per turn (§4.1):
    papers (no calls of its own; those ids are screened at title level);
 5. full records: get_paper for forwarded title-only papers and the splits;
 6. status: the notice sweep, one title search per preprint-like included
-   paper, then get_citations per included paper while the budget lasts.
+   paper (once per paper, never repeated), then get_citations per included
+   paper while the budget lasts.
 A "why not X" for a paper never seen costs a title search and a full record,
 both from the reserve.
 
@@ -102,7 +103,7 @@ class Fit:
     """One case: runs the planned steps turn by turn and counts calls per step."""
 
     STATE = ("seen", "screened", "included", "status_done", "chased", "queries_run", "offset", "sweeps_run",
-             "new_topics")
+             "new_topics", "preprint_checked")
 
     def __init__(self, case_dir: Path, budget: dict, split: dict | None):
         fields = fit_case_fields(case_dir)
@@ -124,6 +125,7 @@ class Fit:
         self.queries_run: set[str] = set()
         self.offset = 0
         self.sweeps_run: set[str] = set()     # notice-sweep queries already run (never repeated)
+        self.preprint_checked: set[str] = set()   # papers whose preprint title search has run (once each)
         self.new_topics: list[str] = []       # topic words of this turn's new queries
 
     def set_capped(self, capped: bool) -> None:
@@ -262,13 +264,15 @@ class Fit:
                 break
             self.sweeps_run.add(q)
         swept = bool(self.sweeps_run)                 # earlier sweep results still cover new papers
-        pre = [p for p in todo if PREPRINT_RE.search(self.seen[p].get("venue") or "")]
+        pre = [p for p in todo if PREPRINT_RE.search(self.seen[p].get("venue") or "")
+               and p not in self.preprint_checked]
         for k, pid in enumerate(pre if self.budget["status"]["check_preprints"] else []):
             try:
                 self.call("status", "search_papers", {"query": f"title of {pid}", "year_from": None, "limit": 5})
             except BudgetExhausted:
                 left["preprint_checks_skipped"] = len(pre) - k
                 break
+            self.preprint_checked.add(pid)            # once per paper, as the agent does
         for k, pid in enumerate(todo):
             try:
                 self.call("status", "get_citations", {"id": pid})
