@@ -1,4 +1,4 @@
-"""corpus_tools: Semantic Scholar abstract fallback helpers and validate's new checks (no network)."""
+"""corpus_tools: Semantic Scholar abstract fallback helpers, Crossref notices and validate's new checks (no network)."""
 import json
 import tempfile
 import unittest
@@ -43,6 +43,37 @@ class TestAbstractFallback(unittest.TestCase):
             self.assertEqual(out["10.1/new"]["abstract"], "Fetched abstract.")
             self.assertIsNone(out["10.1/none"]["abstract"])
             self.assertEqual(json.loads(frozen.read_text()), out)
+
+
+class TestCrossrefNotices(unittest.TestCase):
+    """Notices come from the update type, or from the title when a publisher mistypes it."""
+
+    @staticmethod
+    def _item(doi, title, *updates):
+        return {"DOI": doi, "title": [title], "update-to": [{"DOI": t, "type": k} for k, t in updates]}
+
+    def _notices(self, items, dois):
+        with mock.patch.object(snapshot, "get_json", return_value={"message": {"items": items}}) as m:
+            out = snapshot.crossref_notices(dois)
+        self.assertEqual(m.call_count, 1)                                        # one batched request
+        return {k: [x["DOI"] for x in v] for k, v in out.items()}
+
+    def test_mistyped_retraction_notice_is_found(self):
+        # The real Crossref records for 10.1016/j.ypmed.2012.07.012 (Prev Med 2012).
+        art = "10.1016/j.ypmed.2012.07.012"
+        items = [self._item(art, "RETRACTED: Attractive names sustain increased vegetable intake in schools",
+                            ("retraction", art)),                                # the article itself
+                 self._item("10.1016/j.ypmed.2018.02.028", 'Retraction notice to "Attractive Names Sustain ..."',
+                            ("erratum", art)),
+                 self._item("10.1016/j.ypmed.2017.11.032", "Corrigendum to “Attractive names ...”",
+                            ("correction", art), ("erratum", art))]
+        self.assertEqual(self._notices(items, [art]), {art: ["10.1016/j.ypmed.2018.02.028"]})
+
+    def test_typed_notice_comes_first(self):
+        items = [self._item("10.1/titled", "Notice of retraction: X", ("correction", "10.1/a")),
+                 self._item("10.1/typed", "Note on X", ("retraction", "10.1/a")),
+                 self._item("10.1/eoc", "Expression of concern: X", ("expression_of_concern", "10.1/a"))]
+        self.assertEqual(self._notices(items, ["10.1/a"]), {"10.1/a": ["10.1/typed", "10.1/titled"]})
 
 
 class TestValidateChecks(unittest.TestCase):
