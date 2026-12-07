@@ -56,6 +56,11 @@ NOTICE_RE = re.compile(r"^\s*(this (article|paper|preprint) (has been|was) (retr
 
 NOTICE_TITLE_RE = re.compile(r"^(expression of concern|retraction( notice)?|notice of retraction|correction|"
                              r"erratum|corrigendum)\b", re.I)
+# A notice whose title says it retracts or withdraws, whatever its Crossref update type
+# (Elsevier deposits some retraction notices as "erratum").
+RETRACTION_TITLE_RE = re.compile(r"^(retraction( notice)?|notice of retraction|withdrawal( notice)?|"
+                                 r"notice of withdrawal)\b", re.I)
+NOTICE_TYPES = ("retraction", "withdrawal", "removal")
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
 CACHE_DIR = Path(__file__).resolve().parent / ".cache"   # gitignored; delete it to re-download
@@ -276,20 +281,31 @@ def crossref_works(dois: list[str]) -> dict[str, dict]:
 
 
 def crossref_notices(dois: list[str]) -> dict[str, list[dict]]:
-    """Retraction / withdrawal notices that update each DOI (filter=updates:a,updates:b), 20 per request."""
-    out: dict[str, list[dict]] = {norm_doi(d): [] for d in dois}
+    """Retraction / withdrawal notices that update each DOI (filter=updates:a,updates:b), 20 per request.
+
+    A notice counts if one of its updates to the DOI has a retraction, withdrawal or
+    removal type, or if its title says it is a retraction or withdrawal notice whatever
+    the type. Typed notices come first, so a DOI that has one keeps it as its first notice.
+    """
+    typed: dict[str, list[dict]] = {norm_doi(d): [] for d in dois}
+    titled: dict[str, list[dict]] = {norm_doi(d): [] for d in dois}
     dois = list(dict.fromkeys(dois))
     for i in range(0, len(dois), 20):
         chunk = dois[i:i + 20]
         q = urllib.parse.urlencode({"filter": ",".join(f"updates:{d}" for d in chunk), "rows": 100})
         for it in get_json(f"{CROSSREF}/works?{q}")["message"]["items"]:
+            me = norm_doi(it["DOI"])
+            says_retraction = bool(RETRACTION_TITLE_RE.match(html.unescape((it.get("title") or [""])[0] or "").strip()))
+            targets: dict[str, bool] = {}  # target DOI -> has a typed update
             for u in it.get("update-to", []):
                 target = norm_doi(u.get("DOI"))
-                if (target in out and norm_doi(it["DOI"]) != target
-                        and u.get("type") in ("retraction", "withdrawal", "removal")
-                        and all(norm_doi(x["DOI"]) != norm_doi(it["DOI"]) for x in out[target])):
-                    out[target].append(it)
-    return out
+                if target in typed and target != me:
+                    targets[target] = targets.get(target, False) or u.get("type") in NOTICE_TYPES
+            for target, is_typed in targets.items():
+                if (is_typed or says_retraction) and all(norm_doi(x["DOI"]) != me
+                                                         for x in typed[target] + titled[target]):
+                    (typed if is_typed else titled)[target].append(it)
+    return {k: typed[k] + titled[k] for k in typed}
 
 
 def s2_abstracts(dois: list[str], frozen_path: Path) -> dict[str, dict]:
