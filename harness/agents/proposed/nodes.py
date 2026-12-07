@@ -26,6 +26,7 @@ from harness.contracts import (
     Query, QueryUpdate, StatusCheck, response_errors,
 )
 from harness.contracts.gates import CoverageReport
+from harness.contracts.base import STATUS_FLAGS
 from harness.contracts.log import BudgetEvent, ErrorInfo, Message
 from harness.contracts.models import LEVEL_RANK, SeenText, cited_outside_set, text_at_basis
 from harness.contracts.modules import ScreeningOutput
@@ -452,7 +453,9 @@ class Pipeline:
                      + ("; reference lists not fetched for: " + ", ".join(seeds[k + 1:]) if seeds[k + 1:] else ""))
                 exhausted = exhausted or why == "budget"
                 break
-        return {"queries": queries, "papers": papers, "chased": chased, "notes": notes, "budget_exhausted": exhausted}
+        ran = [q["id"] for q in todo if q["state"] == "run"]
+        return {"queries": queries, "papers": papers, "chased": chased, "notes": notes, "budget_exhausted": exhausted,
+                "ran_this_turn": list(s.get("ran_this_turn") or []) + ran}
 
     # ---------- screen ----------
     def _screener(self, s, node, who, ids, crit, batch_id, papers):
@@ -613,10 +616,12 @@ class Pipeline:
         status, decisions, notes = dict(s["status"]), list(s["decisions"]), list(s["notes"])
         exhausted, flagged, per_paper, sweep_done = s["budget_exhausted"], {}, set(), False
         superseded = {}
-        # Notice sweep: never the same query twice. A later turn sweeps only with topic words from its newer
-        # queries; notices found by earlier sweeps are kept and matched against every included paper.
+        # Notice sweep: only with topic words from the queries run this turn, and never the same query twice.
+        # A turn that ran no new queries makes no sweep call; notices found by earlier sweeps are kept and
+        # matched against every included paper.
         sweeps_run, notices = list(s.get("sweeps_run") or []), list(s.get("notices") or [])
-        topics = [words(q["text"], 4) for q in reversed(s["queries"]) if q["state"] == "run"] or [""]
+        ran_now = set(s.get("ran_this_turn") or [])
+        topics = [words(q["text"], 4) for q in reversed(s["queries"]) if q["id"] in ran_now]
         new = [q for q in dict.fromkeys(f"retraction withdrawal expression of concern {t}".strip() for t in topics)
                if q not in sweeps_run][:self.budget["status"]["notice_sweep_queries"]]
         for query in new:
@@ -638,8 +643,14 @@ class Pipeline:
                 t = tokens(s["papers"][pid]["title"])
                 if t and len(t & notice) / len(t) >= 0.6:
                     flagged.setdefault(pid, (n["id"], n["title"], "notice_sweep"))
+        # Results settled on an earlier turn carry forward: no new calls, no new entry. A flagged paper stays
+        # flagged; a paper checked one by one stays checked unless a newly found notice matches it.
+        carried = {p for p in inc if (status.get(p) or {}).get("result") in STATUS_FLAGS
+                   or ((status.get(p) or {}).get("result") == "no_notice_found" and p not in flagged)}
+        preprint_checked = list(s.get("preprint_checked") or [])
         if self.budget["status"]["check_preprints"]:              # §4.1: one title search per preprint-like paper
-            for pid in [p for p in inc if s["papers"][p]["preprint_like"] and p not in flagged]:
+            for pid in [p for p in inc if s["papers"][p]["preprint_like"] and p not in flagged and p not in carried
+                        and p not in preprint_checked]:
                 if exhausted or self.room("status") <= 0:
                     break
                 try:
@@ -647,6 +658,7 @@ class Pipeline:
                 except BudgetExhausted:
                     exhausted = True
                     break
+                preprint_checked.append(pid)                          # never the same title search twice
                 mine = tokens(s["papers"][pid]["title"])
                 for r in res["results"]:
                     theirs = tokens(r.get("title"))
@@ -655,7 +667,7 @@ class Pipeline:
                         superseded[pid] = r["id"]             # skeleton: title match only (no first-author check)
                         break
         for pid in inc:
-            if pid in flagged or pid in superseded or exhausted or self.room("status") <= 0:
+            if pid in flagged or pid in superseded or pid in carried or exhausted or self.room("status") <= 0:
                 continue
             try:
                 cites = self.tools.get_citations(pid, actor="code:status")
@@ -669,6 +681,8 @@ class Pipeline:
         status_crit = next((c["id"] for c in crit["criteria"] if c["field"] == "status" and c["kind"] == "exclude"), None)
         unchecked = []
         for pid in inc:
+            if pid in carried:
+                continue
             if pid in superseded:
                 check = StatusCheck(paper_id=pid, checked_turn=s["turn"], result="superseded", method="title_search",
                                     evidence_id=superseded[pid])
@@ -703,7 +717,7 @@ class Pipeline:
         elif short:
             notes.append("Status covered only by the notice sweep (the budget ran short) for: " + ", ".join(short))
         return {"status": status, "decisions": decisions, "notes": notes, "budget_exhausted": exhausted,
-                "sweeps_run": sweeps_run, "notices": notices}
+                "sweeps_run": sweeps_run, "notices": notices, "preprint_checked": preprint_checked}
 
     # ---------- coverage ----------
     def coverage(self, s):

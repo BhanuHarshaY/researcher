@@ -22,6 +22,7 @@ class State(TypedDict, total=False):
     scope: dict[str, bool]        # category id -> in scope (G2 set_scope edits)
     sweeps_run: list[str]         # notice-sweep queries already run (never repeated)
     notices: list[dict]           # notices those sweeps found: {id, title}
+    preprint_checked: list[str]   # papers whose preprint check (title search) has run
     messages: list[dict]          # chat history
     # this user turn
     turn: int
@@ -34,6 +35,7 @@ class State(TypedDict, total=False):
     carry: list[dict]                 # decisions steer carries forward on approval
     needs_search: bool
     new_query_ids: list[str]
+    ran_this_turn: list[str]          # ids of the queries run this turn (the notice sweep's topics)
     outline_draft: dict | None        # OutlineVersion proposed at G2
     split: dict | None                # budget split proposed with the queries
     claims_draft: list[dict]          # claims before the claim check
@@ -52,13 +54,13 @@ class State(TypedDict, total=False):
 def initial_state() -> dict[str, Any]:
     return {"criteria": [], "active_version": None, "queries": [], "papers": {}, "decisions": [],
             "status": {}, "paper_sets": [], "outlines": [], "coverage": None, "claims": [], "chased": {},
-            "scope": {}, "sweeps_run": [], "notices": [], "messages": []}
+            "scope": {}, "sweeps_run": [], "notices": [], "preprint_checked": [], "messages": []}
 
 
 def turn_input(turn: int, message: str) -> dict[str, Any]:
     """What each user turn resets."""
     return {"turn": turn, "user_message": message, "intents": [], "route": "", "paper_refs": [],
-            "pending_criteria": None, "carry": [], "needs_search": False, "new_query_ids": [],
+            "pending_criteria": None, "carry": [], "needs_search": False, "new_query_ids": [], "ran_this_turn": [],
             "outline_draft": None, "split": None, "claims_draft": [], "g1_next": "", "g2_next": "",
             "gates_this_turn": 0, "g1_round": 1, "g2_round": 1, "g1_edits": [],
             "budget_exhausted": False, "notes": [], "answer": "", "reply": ""}

@@ -77,9 +77,9 @@ def plan_gate(turn: int, rnd: int, criteria: dict | None, version: int, queries:
                   f"and screen every result against v{version}." if queries else
                   f"On approve: I re-screen the papers this change affects against v{version}.")
     planned = sum(split.values())
-    tail = (f"Planned tool calls: {split['search']} searches, {split['chase']} citation lists, "
-            f"{split['status']} status checks, up to {split['full_record']} full records, {split['reserve']} in "
-            f"reserve ({planned} of {budget['cap']}).")
+    tail = (f"Planned tool calls: {split['search']} searches, {split['chase']} citation lists, up to "
+            f"{split['full_record']} full records, status checks: at least {split['status']}, plus any budget the "
+            f"other steps leave unused; {split['reserve']} in reserve ({planned} of {budget['cap']}).")
     ops = (["edit_criterion", "add_criterion", "remove_criterion", "set_scope"] if criteria else []) + \
           ["edit_query", "add_query", "remove_query"]
     reply = ("Reply: approve, or edit (" + ("change, add or remove a criterion, a category's scope or a search"

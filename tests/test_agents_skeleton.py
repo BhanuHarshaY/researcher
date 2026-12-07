@@ -334,6 +334,33 @@ class TestRetrievalDetails(unittest.TestCase):
         self.assertTrue(sweeps)
         self.assertEqual(len(sweeps), len(set(sweeps)))
 
+    def test_a_turn_without_new_queries_makes_no_sweep(self):
+        agent, rec = make_agent()
+        agent.respond(TASK, turn=1)
+        agent.respond("Please narrow it: only randomized studies.", turn=2)       # re-screen only, no new queries
+        calls = events(rec, "tool_call")
+        sweeps = [e for e in calls if e["name"] == "search_papers" and e["input"]["query"].startswith("retraction")]
+        self.assertTrue([e for e in sweeps if e["turn"] == 1])
+        self.assertEqual([e for e in sweeps if e["turn"] == 2], [])                # no sweep on turn 2
+
+    def test_settled_status_carries_forward(self):
+        agent, rec = make_agent()
+        agent.respond(TASK, turn=1)
+        before = dict(agent.graph.get_state(agent.config).values["status"])
+        agent.respond("Please narrow it: only randomized studies.", turn=2)
+        after = agent.graph.get_state(agent.config).values["status"]
+        self.assertTrue(before)
+        self.assertEqual({p: after[p] for p in before}, before)                    # no re-check, no downgrade
+        self.assertEqual([e for e in events(rec, "tool_call") if e["turn"] == 2], [])   # every paper was settled
+        self.assertFalse([e for e in log_entries(rec) if e.kind == "status_check" and e.turn == 2])
+
+    def test_plan_card_describes_the_status_share(self):
+        agent, rec = make_agent()
+        agent.respond(TASK, turn=1)
+        text = next(e["gate"]["text"] for e in events(rec, "gate_request") if e["gate"]["kind"] == "plan")
+        self.assertIn("status checks: at least 8, plus any budget the other steps leave unused; 4 in reserve", text)
+        self.assertNotIn("8 status checks", text)
+
     def test_note_when_only_a_seeds_citations_were_skipped(self):
         from harness.config import load_budget
         budget = load_budget()
