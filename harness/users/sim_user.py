@@ -12,11 +12,13 @@
 - Otherwise the LLM persona decides whether to continue or send /done.
 - The sim user never sees the gold set, traps or metrics: only the persona,
   the task goal and the conversation transcript.
-- Gates (answer_gate): an LLM answers each gate following
-  shared/sim_gate_rules.md. The answer is checked with the contracts'
-  response_errors(); an invalid answer gets one retry, then becomes approve
-  (logged as sim_gate_fallback). Gates and answers go into the transcript but
-  never advance the turn count or the script.
+- Gates (answer_gate): an LLM answers each gate following the rules block of
+  shared/sim_gate_rules.md (SG1-SG9). A structurally invalid answer (schema,
+  GateResponse, the contracts' response_errors()) gets one retry, then becomes
+  approve. A valid answer that breaks a rule (sim_gate.rule_errors()) becomes
+  approve with no retry. Both are logged as sim_gate_fallback. Gates and
+  answers go into the transcript but never advance the turn count or the
+  script (SG8).
 
 Model calls go through harness/llm, so the sim user runs on any provider.
 Under provider: anthropic its chat requests are exactly the ones it sent
@@ -33,13 +35,17 @@ import re
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
 from ..channel import DONE, User
-from ..config import REPO_ROOT, SIM_USER_MAX_TOKENS
+from ..config import SIM_USER_MAX_TOKENS
 from ..contracts import GateEdit, GateResponse, response_errors
 from ..llm import LLMSchemaError, LLMStopped, LLMTruncated, RetryPolicy, make_client
 from ..llm.anthropic_client import AnthropicClient
+from .sim_gate import RULES_PATH as GATE_RULES_PATH
+from .sim_gate import first_sentence, load_rules, rule_errors, sim_ops
 
-GATE_RULES_PATH = REPO_ROOT / "shared" / "sim_gate_rules.md"
-GATE_ATTEMPTS = 2      # one retry after an invalid answer, then approve
+GATE_ATTEMPTS = 2      # one retry after a structurally invalid answer, then approve
+RESEARCHER = "Researcher (you)"
+CARD = "Assistant (approval card)"
+CARD_ANSWER = "Researcher (you, card answer)"
 
 _PLACEHOLDER_RE = re.compile(r"\{(title|id):([^{}]+)\}")
 
@@ -85,13 +91,8 @@ def render_template(template: str, papers: dict, cited: set[str] | frozenset = f
 
 
 GATE_SYSTEM_SUFFIX = """
-
-# Gates
-Sometimes the assistant shows you a gate instead of a chat reply: a card asking you to approve its plan (criteria and searches) or its paper set and outline. A gate is not a chat turn. Answer it by following the gate rules below exactly, using only the actions and edit ops the gate lists and only ids that appear in the gate. Reply with JSON: action, edits, note (at most one sentence; may be empty).
-
-# Gate rules
 {rules}
-"""
+"""   # the rules block is self-contained: what cards are, the reply format and SG1-SG9
 
 
 class SimGateAnswer(BaseModel):
@@ -120,7 +121,8 @@ def sim_client(models: dict):
 
 
 def load_gate_rules() -> str:
-    return GATE_RULES_PATH.read_text()
+    """The rules block of shared/sim_gate_rules.md; the team notes around it stay out of the prompt."""
+    return load_rules(GATE_RULES_PATH)
 
 
 class SimUser(User):
@@ -151,7 +153,7 @@ class SimUser(User):
 
     def _send(self, msg: str) -> str:
         self.turn += 1
-        self.transcript.append(("Researcher (you)", msg))
+        self.transcript.append((RESEARCHER, msg))
         return msg
 
     def next_message(self, agent_message: str | None) -> str | None:
@@ -220,12 +222,15 @@ class SimUser(User):
         """Answer a gate with the LLM, following the gate rules. Doesn't advance
         the turn count or the script (SG8)."""
         system = self.system + GATE_SYSTEM_SUFFIX.format(rules=self.gate_rules.strip())
-        convo = "\n\n".join(f"=== {who} ===\n{text}" for who, text in self.transcript)
+        convo = "\n\n".join(f"=== {who} ===\n{text}" for who, text in self.transcript) or "(nothing yet)"
+        ops = sim_ops(gate)
+        actions = gate.allowed_actions if ops else [a for a in gate.allowed_actions if a == "approve"]
         messages = [{"role": "user", "content": (
             f"Conversation so far:\n\n{convo}\n\n=== End of conversation ===\n\n"
-            f"The assistant now shows you this gate (not a chat turn):\n\n{gate.text}\n\n"
-            f"Allowed actions: {', '.join(gate.allowed_actions)}. "
-            f"Allowed edit ops: {', '.join(gate.edit_ops) or 'none'}.\nAnswer the gate.")}]
+            f"The assistant now shows you this approval card (round {gate.round}):\n\n{gate.text}\n\n"
+            f"Allowed actions: {', '.join(actions)}. "
+            f"Edit ops you may use on this card: {', '.join(ops) or 'none'}.\n"
+            "Answer the card with the JSON object only.")}]
         errors: list[str] = []
         response = None
         for attempt in range(1, GATE_ATTEMPTS + 1):
@@ -240,22 +245,37 @@ class SimUser(User):
                 continue
             self._record_usage(result, turn=self.turn)
             ans = result.parsed
+            note = first_sentence(ans.note)
             try:
                 response = GateResponse(gate_id=gate.gate_id, action=ans.action, edits=ans.edits,
-                                        note=ans.note, responder="sim")
+                                        note=note, responder="sim")
                 errors = response_errors(response, gate)
             except ValidationError as e:
                 response, errors = None, [f"{err['loc']}: {err['msg']}" for err in e.errors()]
             if not errors:
+                if note != " ".join(ans.note.split()):
+                    self.recorder.event("sim_gate_fix", gate_id=gate.gate_id, fixes=["note cut to its first sentence"])
                 break
             response = None
             messages = messages + [{"role": "assistant", "content": result.text},
                                    {"role": "user", "content": self._retry_note(errors)}]
         if response is None:
-            self.recorder.event("sim_gate_fallback", gate_id=gate.gate_id, attempts=GATE_ATTEMPTS, errors=errors)
+            self.recorder.event("sim_gate_fallback", gate_id=gate.gate_id, reason="invalid",
+                                attempts=GATE_ATTEMPTS, errors=errors)
             response = GateResponse(gate_id=gate.gate_id, action="approve", responder="sim")
-        self.transcript.append(("Assistant (gate)", gate.text))
-        self.transcript.append(("Researcher (you, gate answer)", describe_answer(response)))
+        else:
+            # SG2-SG9. A broken rule is never retried: the note would have to name it.
+            problems = rule_errors(
+                gate, response,
+                said=[text for who, text in self.transcript if who == RESEARCHER],
+                future=[msg for after, msg in sorted(self.followups.items()) if after >= self.turn],
+                earlier_cards=[text for who, text in self.transcript if who == CARD])
+            if problems:
+                self.recorder.event("sim_gate_fallback", gate_id=gate.gate_id, reason="rules",
+                                    attempts=attempt, errors=problems)
+                response = GateResponse(gate_id=gate.gate_id, action="approve", responder="sim")
+        self.transcript.append((CARD, gate.text))
+        self.transcript.append((CARD_ANSWER, describe_answer(response)))
         return response
 
     @staticmethod

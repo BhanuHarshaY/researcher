@@ -24,7 +24,7 @@ from harness.contracts import GATE_ADAPTER, GateResponse, response_errors
 from harness.llm import FakeClient
 from harness.recorder import Recorder
 from harness.users.human_user import HumanUser
-from harness.users.sim_user import GATE_RULES_PATH, SimUser, sim_client
+from harness.users.sim_user import CARD, CARD_ANSWER, GATE_RULES_PATH, RESEARCHER, SimUser, sim_client
 
 SAMPLES = REPO_ROOT / "design" / "samples"
 _GATES = json.loads((SAMPLES / "gate_messages.json").read_text())
@@ -119,7 +119,7 @@ class TestSimUserGates(unittest.TestCase):
         resp = user.answer_gate(PAPER_SET)
         self.assertEqual((resp.gate_id, resp.action, resp.responder), ("gpaper_set-t1-r1", "approve", "sim"))
         self.assertEqual(user.turn, 0)                                   # SG8: no turn, no script step
-        self.assertEqual([w for w, _ in user.transcript], ["Assistant (gate)", "Researcher (you, gate answer)"])
+        self.assertEqual([w for w, _ in user.transcript], [CARD, CARD_ANSWER])
         self.assertIn("Approve every gate.", client.calls[0]["system"])  # the rules are in the prompt
         self.assertEqual(len(client.calls), 1)
 
@@ -127,6 +127,7 @@ class TestSimUserGates(unittest.TestCase):
         user, _ = sim_user(recorder(), {"sim_gate": {"action": "edit", "note": "",
                                                      "edits": [{"op": "rename_section", "target": "S2",
                                                                 "value": {"title": "Non-randomized studies"}}]}})
+        user.transcript.append((RESEARCHER, "Please group the non-randomized studies together."))  # SG9
         resp = user.answer_gate(PAPER_SET)
         self.assertEqual(resp.edits[0].op, "rename_section")
         self.assertEqual(response_errors(resp, PAPER_SET), [])
@@ -163,11 +164,17 @@ class TestSimUserGates(unittest.TestCase):
         (u,) = events(rec, "usage")
         self.assertEqual((u["role"], u["node"], u["provider"]), ("sim_user", "sim_gate", "fake"))
 
-    def test_placeholder_rules_file(self):
+    def test_rules_file_block_is_the_default_prompt(self):
         text = GATE_RULES_PATH.read_text()
-        self.assertIn("PLACEHOLDER", text)
-        self.assertIn("Vishwani", text)
-        self.assertIn("approve", text)
+        self.assertNotIn("PLACEHOLDER", text)
+        rec = recorder()
+        client = FakeClient(fixtures={"sim_gate": APPROVE}, sleep=lambda s: None)
+        SimUser(CASE, "p", PAPERS, "fake", rec, 6, client=client).answer_gate(PLAN)
+        system = client.calls[0]["system"]
+        self.assertIn("**SG1.**", system)
+        self.assertIn("**SG9 (paper-set card, outline).**", system)
+        self.assertNotIn("sim-rules:start", system)
+        self.assertNotIn("Changes from DESIGN.md", system)
 
 
 class TestSimUserChatPort(unittest.TestCase):
