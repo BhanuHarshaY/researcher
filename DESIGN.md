@@ -1334,6 +1334,7 @@ to an old one. Until Dec 2, owners may adjust their "owner default" decisions
 | 1 Dec 2026 | Owner defaults adopted: OD4, OD5, OD6, OD10, OD11 (one dev case first), OD13, OD15, OD16, OD17, OD21 (Gemini models) | Phase 0 review; owners may adjust until Dec 2 | Team |
 | 2 Dec 2026 | Contracts v1 clarifications (listed below): choices made in `harness/contracts/` where §3.2–3.3 were silent or the samples differed from the tables. §3 text is unchanged | Implementing the shared models (Phase 0) | Pending team review in the contracts PR |
 | 7 Dec 2026 | Sim gate rules as written in `shared/sim_gate_rules.md`: seven changes from §3.5 (listed below). §3.5 text is unchanged | Writing the rules and their code checks (Phase 1) | Pending team review in the sim gate rules PR |
+| 7 Dec 2026 | OD2 confirmed: budget-fit results and split (below). The cap stays at 40; `config/budget.yaml` splits the 36 work calls as search 10, chase 5, full records 13, status 8 (plus calls the other steps leave unused), with a reserve of 4 | Phase 1 task 1: the fit measurement §4.5 asks for | Pending team agreement |
 
 ### 2 Dec 2026: Contracts v1 clarifications
 
@@ -1468,3 +1469,67 @@ They differ from §3.5 in seven ways:
 Two open questions stay in the rules file: how code tells a one-item "Add X?"
 gate from an ordinary paper-set gate with one paper, and who sets
 `checkable_at` on an added criterion.
+
+### 7 Dec 2026: OD2 confirmed: budget-fit results and split
+
+**Status: pending team agreement** (`feat/agents-budget-fit`). The split is in
+`config/budget.yaml`, which the proposed agent's retrieval reads; the full
+results are in `design/budget_fit.md`, which a test keeps current. If the team
+changes the split, the config, the results file and this entry change in the
+same PR.
+
+**How it was measured** (§4.5). `python -m harness.budget_fit` runs the
+planned retrieval steps (§4.1) through `BudgetedTools` on the three test-case
+corpora with the `fake` provider:
+- the fake planner makes 10 queries from the initial prompt's words; the fake
+  screener includes a seeded 15% of candidates;
+- chasing starts from the included papers; full records are opened for
+  title-only papers and screener splits; status covers every included paper;
+- the expected-paper check costs no calls of its own.
+
+It reads only `initial_prompt` and `search_ranking` from each `case.yaml`,
+reaches the corpus only through tool results, and reads no model output,
+labels, gold sets or key papers (§7.4). Turn intents come from §2.6, not
+from the case scripts. Two assumptions are ours: a re-search turn runs 6
+queries, and a seeded 5% of snippet-level papers split 2-1 and need their
+full record. The dev case doesn't exist yet and wasn't measured.
+
+**Results** (calls per turn; 36 available after the reserve):
+
+| Case | Turn 1 needs (search / chase / full records / status) | Later turns |
+|---|---|---|
+| case 1 | **77** (10 / 5 / 13 / 49) | criteria turns 18 and 5; why-not 2 from the reserve |
+| case 2 | **55** (10 / 5 / 5 / 35) | criteria turn 11; why-not 2 from the reserve |
+| case 3 | **61** (10 / 5 / 10 / 36) | criteria turn 20 |
+
+Turn 1 doesn't fit in any case, and per-paper status checks (`get_citations`
+for each included paper) are the overflow. Every later turn fits. Under the
+split, every case opens all its full records and chases all its seeds on
+turn 1, and leaves 19-41 included papers without a one-by-one status check,
+which later turns work through.
+
+**Split** (`config/budget.yaml`): search 10, chase 5 (4 seeds, citations for
+the top 1), full records 13, status 8 plus whatever the other steps leave
+unused, reserve 4. Two notice-sweep queries (§4.1 allows 1-3) and the
+preprint check run before the per-paper checks.
+
+**Priority order** (the §4.5 rule: shrink the work, never raise the cap):
+1. **Full records before per-paper status.** A paper found only through
+   citations arrives title-only, and without its record it stays `unsure` at
+   G2 (case 2's hidden key paper is found this way).
+2. **Seeds kept at 4,** the low end of §4.1's 4-6. A 3-seed split scored
+   slightly better on status but falls below that range.
+3. **Per-paper status checks give way.** Every included paper still gets the
+   notice sweep and the preprint check; one-by-one checks use what is left
+   and continue on later turns.
+
+**Honest labelling at G2.** No paper is shown as checked when it wasn't. Each
+included paper carries its status: `no notice found` (checked one by one),
+`sweep only` (covered only by the notice sweep, not yet checked one by one)
+or `unchecked`. The coverage report counts them, and the reply lists them
+under what wasn't done this turn.
+
+**The cap stays at 40.** Raising it would mean rerunning all 15 baselines
+(§4.5), so it is not an option; rebalancing the split is the only lever. As
+§4.5 says, the fit is measured again before the final runs if dev runs show
+the cap badly hurts the agent.
