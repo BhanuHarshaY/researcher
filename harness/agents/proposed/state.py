@@ -20,6 +20,8 @@ class State(TypedDict, total=False):
     claims: list[dict]            # Claim
     chased: dict[str, list[str]]  # seed -> reference ids fetched
     scope: dict[str, bool]        # category id -> in scope (G2 set_scope edits)
+    sweeps_run: list[str]         # notice-sweep queries already run (never repeated)
+    notices: list[dict]           # notices those sweeps found: {id, title}
     messages: list[dict]          # chat history
     # this user turn
     turn: int
@@ -50,7 +52,7 @@ class State(TypedDict, total=False):
 def initial_state() -> dict[str, Any]:
     return {"criteria": [], "active_version": None, "queries": [], "papers": {}, "decisions": [],
             "status": {}, "paper_sets": [], "outlines": [], "coverage": None, "claims": [], "chased": {},
-            "scope": {}, "messages": []}
+            "scope": {}, "sweeps_run": [], "notices": [], "messages": []}
 
 
 def turn_input(turn: int, message: str) -> dict[str, Any]:

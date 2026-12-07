@@ -1,15 +1,17 @@
 # Tool-call budget per user turn for the proposed agent (DESIGN.md §4.5, OD2).
 # The cap is never raised. Every executed mock-search call counts, whether an LLM or code asked for it.
 # Measured with `python -m harness.budget_fit` on the three test-case corpora (results: design/budget_fit.md).
-# Turn 1 needs 55-77 calls in every case, so the work is shrunk to fit (§4.5): full records come first, because
-# papers found only through citations arrive title-only and stay unsure at G2 without one; per-paper status
-# checks give way to the notice sweep and the preprint check ("sweep only" at G2) and continue on later turns.
+# Turn 1 needs 55-77 calls in every case, and case 1 turn 2 and case 3 turn 2 don't fit either, so the work is
+# shrunk to fit (§4.5): full records come first, because papers found only through citations arrive title-only
+# and stay unsure at G2 without one; per-paper status checks give way to the notice sweep and the preprint check
+# ("sweep only" at G2) and continue on later turns.
 cap: 40                 # must equal harness.config.MAX_TOOL_CALLS
 reserve: 4              # kept for the reply and a same-turn "why not X"
 split:                  # per-step ceilings for the work; they sum to cap - reserve
   search: 10            # approved queries run per turn
   chase: 5              # get_references for the seeds, get_citations for the top ones
-  full_record: 13       # get_paper for title-only forwards and screener splits
+  full_record: 13       # get_paper for title-only forwards and screener splits. PROVISIONAL: sized from the
+                        # fake screener (seeded 15% + 5% splits); set again once real screening runs
   status: 8             # notice sweep, preprint checks, then get_citations per included paper;
                         # status also gets whatever the earlier steps left unused
 chase:

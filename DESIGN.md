@@ -1334,7 +1334,8 @@ to an old one. Until Dec 2, owners may adjust their "owner default" decisions
 | 1 Dec 2026 | Owner defaults adopted: OD4, OD5, OD6, OD10, OD11 (one dev case first), OD13, OD15, OD16, OD17, OD21 (Gemini models) | Phase 0 review; owners may adjust until Dec 2 | Team |
 | 2 Dec 2026 | Contracts v1 clarifications (listed below): choices made in `harness/contracts/` where §3.2–3.3 were silent or the samples differed from the tables. §3 text is unchanged | Implementing the shared models (Phase 0) | Pending team review in the contracts PR |
 | 7 Dec 2026 | Sim gate rules as written in `shared/sim_gate_rules.md`: seven changes from §3.5 (listed below). §3.5 text is unchanged | Writing the rules and their code checks (Phase 1) | Pending team review in the sim gate rules PR |
-| 7 Dec 2026 | OD2 confirmed: budget-fit results and split (below). The cap stays at 40; `config/budget.yaml` splits the 36 work calls as search 10, chase 5, full records 13, status 8 (plus calls the other steps leave unused), with a reserve of 4 | Phase 1 task 1: the fit measurement §4.5 asks for | Pending team agreement |
+| 7 Dec 2026 | OD2: budget-fit results and split (pending team agreement; below). The cap stays at 40; `config/budget.yaml` splits the 36 work calls as search 10, chase 5, full records 13 (provisional), status 8 (plus calls the other steps leave unused), with a reserve of 4 | Phase 1 task 1: the fit measurement §4.5 asks for | Pending team agreement |
+| 7 Dec 2026 | Interface changes from the proposed-agent work (below): `Agent.close()` and the `try/finally` in `run_conversation`; the `SessionStopped` class and the `session_stopped` event; `budget_plan` in `config.json` | Run endings, gate stops and the budget fit (Phase 1) | Pending team review |
 
 ### 2 Dec 2026: Contracts v1 clarifications
 
@@ -1470,7 +1471,7 @@ Two open questions stay in the rules file: how code tells a one-item "Add X?"
 gate from an ordinary paper-set gate with one paper, and who sets
 `checkable_at` on an added criterion.
 
-### 7 Dec 2026: OD2 confirmed: budget-fit results and split
+### 7 Dec 2026: OD2: budget-fit results and split (pending team agreement)
 
 **Status: pending team agreement** (`feat/agents-budget-fit`). The split is in
 `config/budget.yaml`, which the proposed agent's retrieval reads; the full
@@ -1485,7 +1486,14 @@ corpora with the `fake` provider:
   screener includes a seeded 15% of candidates;
 - chasing starts from the included papers; full records are opened for
   title-only papers and screener splits; status covers every included paper;
-- the expected-paper check costs no calls of its own.
+- the expected-paper check costs no calls of its own;
+- notice-sweep queries are never repeated: a later turn sweeps only with the
+  topic words of its own new queries, and earlier sweep results still count.
+
+Every turn starts from the state the capped run reaches, so what earlier turns
+left undone (included papers not yet checked one by one) carries over to the
+next turn. For each turn, "needs" is that turn run with no cap from that
+state.
 
 It reads only `initial_prompt` and `search_ranking` from each `case.yaml`,
 reaches the corpus only through tool results, and reads no model output,
@@ -1494,24 +1502,30 @@ from the case scripts. Two assumptions are ours: a re-search turn runs 6
 queries, and a seeded 5% of snippet-level papers split 2-1 and need their
 full record. The dev case doesn't exist yet and wasn't measured.
 
-**Results** (calls per turn; 36 available after the reserve):
+**Results** (calls per turn, search / chase / full records / status; 36
+available after the reserve). "Left" is the number of included papers whose
+status wasn't checked one by one by the end of the turn ("sweep only"):
 
-| Case | Turn 1 needs (search / chase / full records / status) | Later turns |
-|---|---|---|
-| case 1 | **77** (10 / 5 / 13 / 49) | criteria turns 18 and 5; why-not 2 from the reserve |
-| case 2 | **55** (10 / 5 / 5 / 35) | criteria turn 11; why-not 2 from the reserve |
-| case 3 | **61** (10 / 5 / 10 / 36) | criteria turn 20 |
+| Case | Turn 1 | Turn 2 (criteria change) | Turn 3 and later |
+|---|---|---|---|
+| case 1 | needs **77** (10 / 5 / 13 / 49); left 41 | needs **63** (6 / 5 / 2 / 50); left 27 | turn 3 (criteria) needs 34 and clears the backlog; why-not 2 from the reserve |
+| case 2 | needs **55** (10 / 5 / 5 / 35); left 19 | needs 30; clears the backlog | why-not 2 from the reserve; revisions need none |
+| case 3 | needs **61** (10 / 5 / 10 / 36); left 25 | needs **45** (6 / 5 / 1 / 33); left 9 | turn 3 (list decisions) needs none, so **the run ends with 9 sweep-only papers** |
 
-Turn 1 doesn't fit in any case, and per-paper status checks (`get_citations`
-for each included paper) are the overflow. Every later turn fits. Under the
-split, every case opens all its full records and chases all its seeds on
-turn 1, and leaves 19-41 included papers without a one-by-one status check,
-which later turns work through.
+Turn 1 doesn't fit in any case, and neither does turn 2 in cases 1 and 3:
+per-paper status checks (`get_citations` for each included paper, plus the
+backlog carried over) are the overflow. Under the split, every turn opens the
+full records and chases the seeds it needs within those shares.
 
 **Split** (`config/budget.yaml`): search 10, chase 5 (4 seeds, citations for
 the top 1), full records 13, status 8 plus whatever the other steps leave
-unused, reserve 4. Two notice-sweep queries (§4.1 allows 1-3) and the
-preprint check run before the per-paper checks.
+unused, reserve 4. Up to two notice-sweep queries per turn (§4.1 allows 1-3),
+never repeated, and the preprint check run before the per-paper checks.
+
+**The full-record share of 13 is provisional.** It is sized from the fake
+screener (a seeded 15% included, 5% splits), and real screeners will forward
+a different number of title-only papers and splits. It is set again from the
+first real screening runs on the dev case.
 
 **Priority order** (the §4.5 rule: shrink the work, never raise the cap):
 1. **Full records before per-paper status.** A paper found only through
@@ -1527,9 +1541,37 @@ preprint check run before the per-paper checks.
 included paper carries its status: `no notice found` (checked one by one),
 `sweep only` (covered only by the notice sweep, not yet checked one by one)
 or `unchecked`. The coverage report counts them, and the reply lists them
-under what wasn't done this turn.
+under what wasn't done this turn. In case 3, 9 papers would still be marked
+`sweep only` when the run ends.
 
 **The cap stays at 40.** Raising it would mean rerunning all 15 baselines
 (§4.5), so it is not an option; rebalancing the split is the only lever. As
 §4.5 says, the fit is measured again before the final runs if dev runs show
 the cap badly hurts the agent.
+
+### 7 Dec 2026: Interface changes from the proposed-agent work
+
+**Status: pending team review** (`feat/agents-budget-fit`). These change
+shared interfaces (§3.1, §10), so all three of us review them.
+
+1. **`Agent.close()`** (`harness/channel.py`). A new method, a no-op by
+   default; the baseline inherits it unchanged. `run_conversation` now runs
+   its turn loop inside `try/finally` and calls `agent.close()` in the
+   `finally`, so it runs however a run ends: the user is done, the turn cap,
+   an error, a stop at a gate, or Ctrl-C. `ProposedAgent.close()` closes the
+   SQLite checkpoint connection. The baseline's requests and recorded events
+   are unchanged (checked by replaying the 15 stored runs).
+2. **`SessionStopped` and the `session_stopped` event**
+   (`harness/channel.py`). A `User`'s `answer_gate` raises `SessionStopped`
+   (or a subclass) only when the person deliberately ends the session while a
+   gate is open, as the Streamlit stop button does. The proposed agent records
+   it as a `session_stopped` trajectory event (turn, gate id, exception type
+   and message), not `agent_error`, and replies that the session ended. Every
+   other exception during a gate, such as an API or network error, a sim-gate
+   bug or the channel's wrong-gate check, stays an `agent_error` with its
+   traceback. The UI's `Stopped` (`harness/ui/session.py`) should subclass
+   `SessionStopped`.
+3. **`budget_plan` in `config.json`.** Proposed-agent runs record the budget
+   from `config/budget.yaml` (cap, reserve, split, chase and status settings)
+   as `budget_plan`, one of the fields §3.1 lists. Baseline runs don't get
+   it, so their `config.json` is unchanged.

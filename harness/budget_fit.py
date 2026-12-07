@@ -28,10 +28,18 @@ The planned steps per turn (§4.1):
    paper, then get_citations per included paper while the budget lasts.
 A "why not X" for a paper never seen costs a title search and a full record,
 both from the reserve.
+
+Every turn starts from the state the capped run actually reaches: what the
+earlier turns left undone (for example included papers whose status wasn't
+checked one by one) carries over. For each turn, "needed" is that turn run with
+no cap from that state, and "used" is the same turn under the split.
+Notice-sweep queries are never repeated: a later turn sweeps only with new
+topic words (from its own new queries), and earlier sweep results still count.
 """
 from __future__ import annotations
 
 import argparse
+import copy
 import hashlib
 import json
 import re
@@ -93,13 +101,17 @@ def fake_planner_fixture(req: dict) -> dict:
 class Fit:
     """One case: runs the planned steps turn by turn and counts calls per step."""
 
+    STATE = ("seen", "screened", "included", "status_done", "chased", "queries_run", "offset", "sweeps_run",
+             "new_topics")
+
     def __init__(self, case_dir: Path, budget: dict, split: dict | None):
         fields = fit_case_fields(case_dir)
         self.prompt = fields["initial_prompt"] or ""
         search = MockSearch(Path(case_dir) / "corpus" / "papers.jsonl", ranking=fields["search_ranking"] or "bm25")
-        cap, reserve = (budget["cap"], budget["reserve"]) if split else (100_000, 0)
-        self.tools = BudgetedTools(search, Recorder(Path("budget-fit-in-memory")), cap=cap, reserve=reserve)
-        self.budget, self.split = budget, split
+        self.tools = BudgetedTools(search, Recorder(Path("budget-fit-in-memory")), cap=budget["cap"],
+                                   reserve=budget["reserve"])
+        self.budget = budget
+        self.set_capped(split is not None)
         from .agents.proposed.schemas import QueryPlan
         self.planner = make_client("agent", resolve_models(dict(load_models(), provider="fake")),
                                    fixtures={"plan_queries": fake_planner_fixture})
@@ -111,6 +123,20 @@ class Fit:
         self.chased: set[str] = set()
         self.queries_run: set[str] = set()
         self.offset = 0
+        self.sweeps_run: set[str] = set()     # notice-sweep queries already run (never repeated)
+        self.new_topics: list[str] = []       # topic words of this turn's new queries
+
+    def set_capped(self, capped: bool) -> None:
+        self.split = self.budget["split"] if capped else None
+        self.tools.cap, self.tools.reserve = ((self.budget["cap"], self.budget["reserve"]) if capped
+                                              else (100_000, 0))
+
+    def save(self) -> dict:
+        return copy.deepcopy({k: getattr(self, k) for k in self.STATE})
+
+    def restore(self, saved: dict) -> None:
+        for k, v in copy.deepcopy(saved).items():
+            setattr(self, k, v)
 
     # ---------- budget per step ----------
     def room(self, step: str) -> int:
@@ -135,8 +161,9 @@ class Fit:
     # ---------- one turn ----------
     def turn(self, n: int, intent: str) -> dict:
         self.tools.start_turn(n)
-        left = {"queries_not_run": 0, "seeds_not_chased": 0, "records_not_opened": 0,
+        left = {"queries_not_run": 0, "seeds_not_chased": 0, "citation_lists_skipped": 0, "records_not_opened": 0,
                 "status_sweep_only": 0, "status_unchecked": 0, "preprint_checks_skipped": 0}
+        self.new_topics = []
         expected = []
         reserve_used = 0
         if intent == "why_not":
@@ -165,6 +192,7 @@ class Fit:
                 left["queries_not_run"] = len(queries) - k
                 break
             self.queries_run.add(q)
+            self.new_topics.append(" ".join(q.split()[:4]))
             for r in res["results"]:
                 self.note(r["id"], "snippet", r.get("venue"))
         # screen the new candidates (fake screener)
@@ -184,16 +212,21 @@ class Fit:
         for k, seed in enumerate(seeds):
             try:
                 refs = self.call("chase", "get_references", {"id": seed})
-                self.chased.add(seed)
-                for r in refs["references"]:
-                    cited_by[r["id"]] = cited_by.get(r["id"], 0) + 1
-                    self.note(r["id"], "title")
-                if k < cfg["citations_for_top"]:
-                    for r in self.call("chase", "get_citations", {"id": seed})["cited_by"]:
-                        self.note(r["id"], "title")
             except BudgetExhausted:
                 left["seeds_not_chased"] = len(seeds) - k
                 break
+            self.chased.add(seed)
+            for r in refs["references"]:
+                cited_by[r["id"]] = cited_by.get(r["id"], 0) + 1
+                self.note(r["id"], "title")
+            if k < cfg["citations_for_top"]:
+                try:
+                    for r in self.call("chase", "get_citations", {"id": seed})["cited_by"]:
+                        self.note(r["id"], "title")
+                except BudgetExhausted:              # the reference list was fetched; only the citing papers weren't
+                    left["citation_lists_skipped"] = 1
+                    left["seeds_not_chased"] = len(seeds) - k - 1
+                    break
         included_set = set(self.included + new_inc)
         expected = sorted(p for p, c in cited_by.items() if c >= cfg["expected_paper_min_citers"]
                           and p not in included_set)
@@ -220,14 +253,15 @@ class Fit:
         todo = [p for p in self.included if p not in self.status_done]
         if not todo:
             return
-        swept = False
-        for _ in range(self.budget["status"]["notice_sweep_queries"]):
+        sweeps = [f"retraction withdrawal expression of concern {t}" for t in dict.fromkeys(self.new_topics)]
+        sweeps = [q for q in sweeps if q not in self.sweeps_run][:self.budget["status"]["notice_sweep_queries"]]
+        for q in sweeps:                              # only new topic words: no sweep is run twice
             try:
-                self.call("status", "search_papers", {"query": "retraction withdrawal expression of concern",
-                                                      "year_from": None, "limit": 20})
-                swept = True
+                self.call("status", "search_papers", {"query": q, "year_from": None, "limit": 20})
             except BudgetExhausted:
                 break
+            self.sweeps_run.add(q)
+        swept = bool(self.sweeps_run)                 # earlier sweep results still cover new papers
         pre = [p for p in todo if PREPRINT_RE.search(self.seen[p].get("venue") or "")]
         for k, pid in enumerate(pre if self.budget["status"]["check_preprints"] else []):
             try:
@@ -246,21 +280,32 @@ class Fit:
 
 
 def measure(case_name: str, budget: dict, split: dict | None, cases_dir: Path = CASES_DIR) -> list[dict]:
+    """Every turn in one mode: uncapped (split None) or under the split."""
     fit = Fit(cases_dir / case_name, budget, split)
     plan = TURN_PLANS.get(case_name, ["task", "criteria"])
     return [fit.turn(n, intent) for n, intent in enumerate(plan, 1)]
 
 
+def measure_from_capped(case_name: str, budget: dict, cases_dir: Path = CASES_DIR) -> list[dict]:
+    """Each turn twice from the state the capped run reaches: uncapped (needed),
+    then under the split (used). The capped result carries on to the next turn."""
+    fit = Fit(cases_dir / case_name, budget, budget["split"])
+    rows = []
+    for n, intent in enumerate(TURN_PLANS.get(case_name, ["task", "criteria"]), 1):
+        saved = fit.save()
+        fit.set_capped(False)
+        need = fit.turn(n, intent)
+        fit.restore(saved)
+        fit.set_capped(True)
+        used = fit.turn(n, intent)
+        rows.append({"turn": n, "intent": intent, "needed": need["by_step"], "needed_total": need["total"],
+                     "reserve_used": used["reserve_used"], "available": used["available"], "used": used["by_step"],
+                     "used_total": used["total"], "left": used["left"], "expected_papers": len(need["expected_papers"])})
+    return rows
+
+
 def report(cases: list[str], budget: dict) -> dict:
-    out = {}
-    for c in cases:
-        needed = measure(c, budget, None)
-        under = measure(c, budget, budget["split"])
-        out[c] = [{"turn": a["turn"], "intent": a["intent"], "needed": a["by_step"], "needed_total": a["total"],
-                   "reserve_used": a["reserve_used"], "available": b["available"], "used": b["by_step"],
-                   "used_total": b["total"], "left": b["left"], "expected_papers": len(a["expected_papers"])}
-                  for a, b in zip(needed, under)]
-    return out
+    return {c: measure_from_capped(c, budget) for c in cases}
 
 
 def markdown(results: dict, budget: dict) -> str:
@@ -269,7 +314,11 @@ def markdown(results: dict, budget: dict) -> str:
              f"Generated by `python -m harness.budget_fit`. Cap {budget['cap']} per user turn, reserve "
              f"{budget['reserve']}, so {budget['cap'] - budget['reserve']} calls for the work. Split in "
              f"`config/budget.yaml`: search {sp['search']}, chase {sp['chase']}, full records {sp['full_record']}, "
-             f"status {sp['status']} (status also gets whatever the earlier steps left unused).", "",
+             f"status {sp['status']} (status also gets whatever the earlier steps left unused). The full-record "
+             f"share is provisional: it rests on the fake screener and is set again once real screening runs.", "",
+             "Every turn starts from the state the capped run reaches, so what earlier turns left undone (such as "
+             "included papers not yet checked one by one) carries over. \"Needed\" is the turn run with no cap from "
+             "that state; \"Used\" is the same turn under the split.", "",
              "| Case | Turn | Intent | Needed (search/chase/records/status = total) | Used under the split | "
              "Left undone |", "|---|---|---|---|---|---|"]
     for case, rows in results.items():

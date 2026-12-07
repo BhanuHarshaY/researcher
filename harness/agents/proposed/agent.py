@@ -11,9 +11,11 @@
 - respond() never returns an empty message: if the graph fails, the turn
   ends with a code-made reply from the checkpointed state, and the error is
   recorded as agent_error.
-- Anything raised by answer_gate (the UI's Stopped, or any other error on the
-  user's side) means the session was stopped while a gate was open: it is
-  recorded as session_stopped, not agent_error, and the reply says so.
+- A SessionStopped (harness.channel) raised by answer_gate means the person
+  ended the session while a gate was open: it is recorded as session_stopped,
+  not agent_error, and the reply says so. Any other exception during a gate
+  (API or network errors, a sim-gate bug, the channel's wrong-gate check) is
+  an agent_error with its traceback, like any other failure.
 """
 from __future__ import annotations
 
@@ -24,7 +26,7 @@ from pathlib import Path
 from langgraph.checkpoint.sqlite import SqliteSaver
 from langgraph.types import Command
 
-from harness.channel import Agent
+from harness.channel import Agent, SessionStopped
 from harness.config import load_budget
 from harness.contracts import GATE_ADAPTER
 from harness.contracts.log import ErrorInfo, Message
@@ -38,14 +40,6 @@ from .nodes import Pipeline
 from .state import initial_state, turn_input
 
 RECURSION_LIMIT = 120
-
-
-class _SessionStopped(Exception):
-    """answer_gate raised: the session ended while a gate was open."""
-
-    def __init__(self, gate, cause: BaseException):
-        super().__init__(f"{type(cause).__name__}: {cause}")
-        self.gate, self.cause = gate, cause
 
 
 class ProposedAgent(Agent):
@@ -98,23 +92,22 @@ class ProposedAgent(Agent):
         if not self._started:
             inp = {**initial_state(), **inp}
             self._started = True
+        gate = None
         try:
             out = self.graph.invoke(inp, self.config)
             while out.get("__interrupt__"):
                 gate = GATE_ADAPTER.validate_python(out["__interrupt__"][0].value)
                 if self.answer_gate is None:
                     raise RuntimeError("no user is bound to answer gates (Agent.bind_user)")
-                try:
-                    response = self.answer_gate(gate)
-                except Exception as e:       # the user's side, not the agent: the session was stopped
-                    raise _SessionStopped(gate, e) from e
+                response = self.answer_gate(gate)
                 out = self.graph.invoke(Command(resume=response.model_dump(mode="json")), self.config)
+                gate = None
             reply = (out.get("reply") or "").strip()
-        except _SessionStopped as stop:
-            self.recorder.event("session_stopped", turn=turn, gate_id=stop.gate.gate_id,
-                                error_type=type(stop.cause).__name__, message=str(stop.cause))
+        except SessionStopped as stop:          # the person ended the session at a gate: not an error
+            self.recorder.event("session_stopped", turn=turn, gate_id=gate.gate_id if gate else None,
+                                error_type=type(stop).__name__, message=str(stop))
             state = self.graph.get_state(self.config).values or inp
-            reply = self.pipeline.stopped_reply({**inp, **state}, stop.gate)
+            reply = self.pipeline.stopped_reply({**inp, **state}, gate)
             self.log.append("agent_message", "node:respond", Message(text=reply), turn=turn)
         except Exception as e:                # never end a turn without a reply
             self.recorder.event("agent_error", turn=turn, error_type=type(e).__name__, message=str(e),

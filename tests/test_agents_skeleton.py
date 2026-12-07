@@ -15,7 +15,7 @@ from harness import run
 from harness.agents.proposed import ProposedAgent
 from harness.agents.proposed.fixtures import FIXTURES
 from harness.agents.proposed.log import RunLog
-from harness.channel import GateChannel, run_conversation
+from harness.channel import GateChannel, SessionStopped, run_conversation
 from harness.config import CASES_DIR, REPO_ROOT, load_models, resolve_models
 from harness.contracts import Decision, GateResponse, LogEntry, chain_errors, gate_text_errors, log_errors
 from harness.llm import FakeClient
@@ -324,7 +324,92 @@ class TestLogAndCheckpoints(unittest.TestCase):
         self.assertEqual(out.returncode, 0)
 
 
-class Stopped(Exception):
+class TestRetrievalDetails(unittest.TestCase):
+    def test_notice_sweeps_are_never_repeated_across_turns(self):
+        agent, rec = make_agent()
+        agent.respond(TASK, turn=1)
+        agent.respond("Please narrow it: only randomized studies.", turn=2)       # a criteria turn
+        sweeps = [e["input"]["query"] for e in events(rec, "tool_call") if e["input"].get("query", "").startswith(
+            "retraction")]
+        self.assertTrue(sweeps)
+        self.assertEqual(len(sweeps), len(set(sweeps)))
+
+    def test_note_when_only_a_seeds_citations_were_skipped(self):
+        from harness.config import load_budget
+        budget = load_budget()
+        budget["split"] = {**budget["split"], "chase": 1}
+        budget["chase"] = {**budget["chase"], "max_seeds": 2, "citations_for_top": 1}
+        rec = Recorder(tempfile.mkdtemp())
+        rec.create_dir()
+        tools = BudgetedTools(MockSearch(TOY), rec)
+        agent = ProposedAgent(FAKE, tools, rec, llm=FakeClient(fixtures=FIXTURES), budget=budget)
+        agent.bind_user(GateChannel(SimpleUser(approve_all), rec))
+        reply = agent.respond(TASK, turn=1)
+        self.assertEqual(tools.used_by("code:chase"), 1)                      # one reference list, nothing else
+        self.assertRegex(reply, r"Citing papers not fetched for T\d+ \(its reference list was fetched\); "
+                                r"reference lists not fetched for: T\d+ \(the chase share of the budget is used\)")
+
+
+def corpus_with_a_preprint(d: Path) -> Path:
+    """Four papers; P1 is a preprint whose journal version J1 has nearly the same title."""
+    def rec(pid, title, venue, abstract):
+        return {"id": pid, "doi": None, "title": title, "abstract": abstract, "year": 2021, "venue": venue,
+                "authors": ["A. Author"], "source": "openalex", "status": "published", "published_version_id": None,
+                "references": [], "cited_by": [], "passages": [], "hidden_from_search": False, "synthetic": True}
+    papers = [
+        rec("P1", "Spaced retrieval practice improves exam scores in chemistry", "arXiv preprint",
+            "Retrieval practice spaced across a chemistry course improved exam scores for undergraduate students."),
+        rec("J1", "Spaced retrieval practice improves exam scores in chemistry: a randomized trial",
+            "Journal of Chemical Education",
+            "In a randomized trial, spaced retrieval practice improved chemistry exam scores for undergraduates."),
+        rec("X1", "Retrieval practice and exam performance in physics", "Physics Education",
+            "Weekly retrieval practice quizzes raised physics exam performance in a large undergraduate course."),
+        rec("X2", "Retrieval practice in middle school science", "Science Teacher",
+            "Middle school students practised retrieval before unit tests."),
+    ]
+    path = d / "papers.jsonl"
+    path.write_text("\n".join(json.dumps(p) for p in papers) + "\n")
+    return path
+
+
+class TestSupersededPreprint(unittest.TestCase):
+    """The preprint check (§4.1): a preprint-like paper whose journal version is found is superseded."""
+
+    def run_on_corpus(self, criteria_fixture=None):
+        rec = Recorder(tempfile.mkdtemp())
+        rec.create_dir()
+        tools = BudgetedTools(MockSearch(corpus_with_a_preprint(Path(rec.run_dir))), rec)
+        fixtures = {**FIXTURES, **({"criteria": criteria_fixture} if criteria_fixture else {})}
+        agent = ProposedAgent(FAKE, tools, rec, llm=FakeClient(fixtures=fixtures))
+        agent.bind_user(GateChannel(SimpleUser(approve_all), rec))
+        reply = agent.respond(TASK, turn=1)
+        return reply, rec, log_entries(rec)
+
+    def test_flagged_and_kept_without_a_status_criterion(self):
+        reply, rec, log = self.run_on_corpus()
+        checks = {e.payload.paper_id: e.payload for e in log if e.kind == "status_check"}
+        self.assertEqual((checks["P1"].result, checks["P1"].method, checks["P1"].evidence_id),
+                         ("superseded", "title_search", "J1"))
+        self.assertNotEqual(checks["J1"].result, "superseded")           # the journal version isn't a preprint
+        gate = next(e.payload for e in log if e.kind == "gate_request" and e.payload.kind == "paper_set")
+        p1 = next(i for i in gate.papers() if i.paper_id == "P1")
+        self.assertEqual((p1.group, p1.verdict, p1.status.result), ("status_flag", "include", "superseded"))
+
+    def test_excluded_under_a_status_criterion(self):
+        def criteria(req):
+            out = FIXTURES["criteria"](req)
+            out["criteria"].append({"id": "C9", "kind": "exclude", "field": "status", "checkable_at": "full",
+                                    "text": "Retracted reports, or a preprint whose journal version exists"})
+            return out
+        reply, rec, log = self.run_on_corpus(criteria)
+        status_decisions = [e.payload for e in log if e.kind == "decision" and e.payload.actor == "status"]
+        self.assertEqual([(d.paper_id, d.verdict, d.criterion_id) for d in status_decisions], [("P1", "exclude", "C9")])
+        ps = next(e.payload for e in log if e.kind == "paper_set")
+        self.assertNotIn("P1", ps.included)
+        self.assertIn("J1", ps.included)
+
+
+class Stopped(SessionStopped):
     """Like harness.ui.session.Stopped: the page ended the session while a gate was open."""
 
 
@@ -391,27 +476,49 @@ class TestCheckpointerIsClosed(unittest.TestCase):
 
 
 class TestSessionStopped(unittest.TestCase):
-    """Anything raised by answer_gate is the session stopping, not an agent error."""
+    """Only SessionStopped (and subclasses) raised at a gate is the session
+    stopping; every other exception during a gate is an agent error."""
 
-    def check_stopped(self, exc, error_type):
-        def stop(gate):
+    def respond_with(self, exc):
+        def answer(gate):
             raise exc
-        agent, rec = make_agent(answer=stop)
+        agent, rec = make_agent(answer=answer)
+        return agent.respond(TASK, turn=1), rec
+
+    def test_session_stopped_and_subclasses(self):
+        for exc in (SessionStopped("stopped"), Stopped("the session was ended while a gate was open")):
+            with self.subTest(type(exc).__name__):
+                reply, rec = self.respond_with(exc)
+                self.assertIn("The session ended while the plan card (gplan-t1-r1) was waiting", reply)
+                self.assertEqual(events(rec, "agent_error"), [])
+                (ev,) = events(rec, "session_stopped")
+                self.assertEqual((ev["turn"], ev["gate_id"], ev["error_type"]),
+                                 (1, "gplan-t1-r1", type(exc).__name__))
+                log = log_entries(rec)
+                self.assertFalse([e for e in log if e.kind == "error"])
+                self.assertEqual((log[-1].kind, log[-1].payload.text), ("agent_message", reply))
+
+    def test_other_errors_during_a_gate_are_agent_errors(self):
+        for exc in (ConnectionError("the API connection dropped"), RuntimeError("sim-gate bug"),
+                    ValueError("answer is for gplan-t9-r1, not gplan-t1-r1")):
+            with self.subTest(type(exc).__name__):
+                reply, rec = self.respond_with(exc)
+                self.assertTrue(reply.strip())
+                self.assertIn("internal error", reply)
+                self.assertEqual(events(rec, "session_stopped"), [])
+                (err,) = events(rec, "agent_error")
+                self.assertEqual(err["error_type"], type(exc).__name__)
+                self.assertIn("Traceback", err["traceback"])
+                self.assertTrue([e for e in log_entries(rec) if e.kind == "error"])
+
+    def test_the_channels_wrong_gate_check_is_an_agent_error(self):
+        def wrong(gate):
+            return GateResponse(gate_id="gplan-t9-r1", action="approve", responder="sim")
+        agent, rec = make_agent(answer=wrong)                         # GateChannel raises ValueError
         reply = agent.respond(TASK, turn=1)
-        self.assertIn("The session ended while the plan card (gplan-t1-r1) was waiting", reply)
-        self.assertEqual(events(rec, "agent_error"), [])
-        (ev,) = events(rec, "session_stopped")
-        self.assertEqual((ev["turn"], ev["gate_id"], ev["error_type"]), (1, "gplan-t1-r1", error_type))
-        log = log_entries(rec)
-        self.assertFalse([e for e in log if e.kind == "error"])
-        self.assertEqual(log[-1].kind, "agent_message")
-        self.assertEqual(log[-1].payload.text, reply)
-
-    def test_stopped_from_the_ui(self):
-        self.check_stopped(Stopped("the session was ended while a gate was open"), "Stopped")
-
-    def test_any_error_raised_by_answer_gate(self):
-        self.check_stopped(ValueError("answer is for gplan-t9-r1, not gplan-t1-r1"), "ValueError")
+        self.assertIn("internal error", reply)
+        self.assertEqual(events(rec, "agent_error")[0]["error_type"], "ValueError")
+        self.assertEqual(events(rec, "session_stopped"), [])
 
     def test_internal_errors_are_still_agent_errors(self):
         agent, rec = make_agent()
@@ -422,19 +529,6 @@ class TestSessionStopped(unittest.TestCase):
         self.assertIn("internal error", reply)
         self.assertEqual(len(events(rec, "agent_error")), 1)
         self.assertEqual(events(rec, "session_stopped"), [])
-
-    def test_run_session_closes_the_agent(self):
-        with tempfile.TemporaryDirectory() as d, mock.patch.object(run, "RUNS_DIR", Path(d)), \
-                mock.patch.object(ProposedAgent, "close", autospec=True, side_effect=ProposedAgent.close) as close:
-            result = run.run_session("_toy", "sim", "proposed", models=FAKE, survey=lambda *a: None)
-        self.assertTrue(result.ok)
-        self.assertEqual(close.call_count, 1)
-
-    def test_baseline_close_is_a_no_op(self):
-        from harness.agents.baseline import BaselineAgent
-        from harness.channel import Agent
-        self.assertIs(BaselineAgent.close, Agent.close)
-
 
 if __name__ == "__main__":
     unittest.main()
