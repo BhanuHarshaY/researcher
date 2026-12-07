@@ -14,5 +14,5 @@ Searches
  9. [Q1] retrieval practice quizzing undergraduate exam · intervention · limit 50
 10. [Q2] testing effect college course randomized · design · limit 50
 11. [Q3] practice testing STEM final exam performance · outcome · limit 50
-Planned tool calls: 3 searches, 6 citation lists, 5 status checks, up to 8 full records, 4 in reserve (26 of 40).
+Planned tool calls: 3 searches, 6 citation lists, up to 8 full records, status checks: at least 5, plus any budget the other steps leave unused; 4 in reserve (26 of 40).
 Reply: approve, or edit (change, add or remove a criterion, a category's scope or a search).
