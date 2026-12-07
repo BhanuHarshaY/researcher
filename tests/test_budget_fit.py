@@ -94,11 +94,31 @@ class TestRecommendedSplit(unittest.TestCase):
                         self.assertLessEqual(r["used"][step], b["split"][step])
 
     def test_why_the_work_was_shrunk_and_what_it_keeps(self):
+        split = self.budget["split"]
         for case, rows in self.results.items():
             with self.subTest(case):
-                self.assertGreater(rows[0]["needed_total"], self.budget["cap"] - self.budget["reserve"])
-                self.assertEqual(rows[0]["left"]["records_not_opened"], 0)   # full records come first
-                self.assertEqual(rows[0]["left"]["seeds_not_chased"], 0)
+                first = rows[0]
+                self.assertGreater(first["needed_total"], self.budget["cap"] - self.budget["reserve"])
+                # Full records and chasing get their whole share before per-paper status (seed-independent).
+                for step in ("full_record", "chase"):
+                    self.assertEqual(first["used"][step], min(first["needed"][step], split[step]), step)
+
+    def test_later_turns_start_from_the_capped_state(self):
+        for case, rows in self.results.items():
+            for before, after in zip(rows, rows[1:]):
+                backlog = before["left"]["status_sweep_only"] + before["left"]["status_unchecked"]
+                if backlog and after["intent"] in ("task", "criteria"):
+                    with self.subTest(case, turn=after["turn"]):
+                        self.assertGreaterEqual(after["needed"]["status"], backlog)
+
+    def test_notice_sweeps_are_never_repeated(self):
+        fit = budget_fit.Fit(CASES_DIR / "case1_systematic_review", self.budget, self.budget["split"])
+        for n, intent in enumerate(budget_fit.TURN_PLANS["case1_systematic_review"], 1):
+            fit.turn(n, intent)
+        sweeps = [e["input"]["query"] for e in fit.tools._recorder.events
+                  if e["type"] == "tool_call" and e["input"].get("query", "").startswith("retraction")]
+        self.assertTrue(sweeps)
+        self.assertEqual(len(sweeps), len(set(sweeps)))
 
     def test_results_file_is_current(self):
         path = REPO_ROOT / "design" / "budget_fit.md"

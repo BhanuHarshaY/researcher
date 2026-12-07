@@ -19,6 +19,13 @@ from typing import Callable
 DONE = "/done"
 
 
+class SessionStopped(Exception):
+    """Raised by a User's answer_gate when the person ends the session while a
+    gate is open (for example the Streamlit page's stop button). Agents record
+    it as session_stopped, not as an error. Raise only this (or a subclass)
+    for a deliberate stop: any other exception from answer_gate is an error."""
+
+
 class User(ABC):
     source: str = "user"  # recorded on each user_message event ("sim" | "human")
 
