@@ -41,12 +41,11 @@ from .schemas import AnswerText, CriteriaDraft, IntakeOutput, OutlineDraft, Quer
 
 BATCH_SIZE = 25
 SAMPLE_EXCLUDES = 0.2
-MAX_QUERIES = 12
-CHASE_SEEDS = 2
+STEP_ACTOR = {"search": "code:retrieve", "chase": "code:chase", "full_record": "code:resolve",
+              "status": "code:status"}
 NOTICE_RE = re.compile(r"\b(retraction|retracted|withdrawal|withdrawn|expression of concern)\b", re.I)
 PREPRINT_RE = re.compile(r"arxiv|biorxiv|medrxiv|edarxiv|psyarxiv|ssrn|preprint", re.I)
 INTENT_ORDER = ["criteria", "task", "why_not", "list_decisions", "revise_text", "other"]
-DEFAULT_SPLIT = {"search": 3, "chase": 4, "status": 4, "full_record": 6}
 BASIS_NAME = {"title": "title", "snippet": "search snippet", "full": "full record"}
 RESPONDER_ACTOR = {"sim": "sim_user", "human": "user", "auto": "code:gate"}
 
@@ -84,6 +83,26 @@ class Pipeline:
     @property
     def log(self):
         return self.agent.log
+
+    @property
+    def budget(self) -> dict:
+        return self.agent.budget
+
+    def room(self, step: str) -> int:
+        """Calls this step may still make this turn: its share of the split
+        (config/budget.yaml), within what the turn has left. Status takes
+        whatever is left, including what earlier steps didn't use."""
+        avail = self.tools.available()
+        if step == "status":
+            return avail
+        return min(avail, self.budget["split"][step] - self.tools.used_by(STEP_ACTOR[step]))
+
+    def blocked(self, step: str) -> str | None:
+        """None if the step may make a call; "budget" if the turn's budget is
+        used up (to the reserve); "share" if only this step's share is used."""
+        if self.room(step) > 0:
+            return None
+        return "budget" if self.tools.available() <= 0 else "share"
 
     def L(self, s, kind, actor, payload):
         return self.log.append(kind, actor, payload, turn=s["turn"])
@@ -267,10 +286,15 @@ class Pipeline:
                                             "already_run": sorted(done)}, QueryPlan, check=check,
                         fallback=lambda: QueryPlan(queries=[QueryDraft(text=msg_words, purpose="re-search"
                                                                        if crit["version"] > 1 else "facet:other")],
-                                                   split=DEFAULT_SPLIT))
+                                                   split=self.budget["split"]))
         queries, new_ids, seen = list(s["queries"]), [], set(done)
+        fresh = [q for q in plan.queries if norm(q.text) not in done]
+        notes = list(s["notes"])
+        if len(fresh) > self.budget["split"]["search"]:
+            notes.append(f"Proposed {len(fresh)} searches; ran the first {self.budget['split']['search']}, the "
+                         "search share of this turn's tool budget.")
         for q in plan.queries:
-            if norm(q.text) in seen or len(new_ids) >= MAX_QUERIES:
+            if norm(q.text) in seen or len(new_ids) >= self.budget["split"]["search"]:
                 continue
             seen.add(norm(q.text))
             query = Query(id=f"Q{len(queries) + 1}", text=q.text, year_from=q.year_from, limit=q.limit,
@@ -278,13 +302,12 @@ class Pipeline:
             self.L(s, "query", "node:plan_queries", query)
             queries.append(query.model_dump(mode="json"))
             new_ids.append(query.id)
-        split = plan.split.model_dump()
-        split["search"] = len(new_ids)
+        # skeleton: the plan uses the measured split (config/budget.yaml), not the LLM's proposal
+        split = {**self.budget["split"], "search": len(new_ids)}
         room = self.tools.cap - self.tools.reserve
-        for key in ("full_record", "status", "chase", "search"):   # shrink the split to fit the cap (OD2)
+        for key in ("status", "chase", "full_record", "search"):   # a smaller cap: shrink, status first (OD2)
             while sum(split.values()) > room and split[key] > 0:
                 split[key] -= 1
-        notes = list(s["notes"])
         if split["search"] < len(new_ids):
             notes.append(f"Only {split['search']} of {len(new_ids)} searches fit this turn's tool budget.")
         return {"queries": queries, "new_query_ids": new_ids, "split": split, "notes": notes}
@@ -324,7 +347,7 @@ class Pipeline:
         new_q = [q for q in s["queries"] if q["id"] in s["new_query_ids"] and q["state"] == "proposed"]
         if not crit and not new_q:
             return {"g1_next": "retrieve"}
-        split = {**(s.get("split") or DEFAULT_SPLIT), "reserve": self.tools.reserve}
+        split = {**(s.get("split") or self.budget["split"]), "reserve": self.tools.reserve}
         gate = plan_gate(s["turn"], s["g1_round"], crit, version, new_q, self.tools.state(), split)
         resp, problem = self._gate_response(s, gate, s["g1_round"])
         self._log_gate(s, gate, resp, problem)
@@ -368,6 +391,15 @@ class Pipeline:
         for k, q in enumerate(todo):
             if exhausted:
                 break
+            why = self.blocked("search")
+            if why == "budget":
+                self.spent(s, notes, "Searches not run: " + ", ".join(x["id"] for x in todo[k:]))
+                exhausted = True
+                break
+            if why == "share":
+                notes.append("Searches not run (the search share of the budget is used): "
+                             + ", ".join(x["id"] for x in todo[k:]))
+                break
             try:
                 res = self.tools.search_papers(q["text"], q.get("year_from"), q["limit"], actor="code:retrieve")
             except BudgetExhausted:
@@ -381,22 +413,34 @@ class Pipeline:
             for r in res["results"]:
                 self.upsert(papers, r["id"], "snippet", r.get("title"), r.get("year"), r.get("venue"),
                             r.get("snippet") or "", seq=entry.seq)
-        # skeleton: chase the references of the top results (Phase 1: seeds are the included papers)
+        # skeleton: seeds are the top results (Phase 1: the included papers, after the first screening pass)
+        cfg = self.budget["chase"]
         run_now = [q for q in todo if q["state"] == "run"]
-        seeds = [i for q in run_now for i in q["result"]["ids"][:CHASE_SEEDS] if i not in chased][:CHASE_SEEDS]
+        ranked = list(dict.fromkeys(i for q in run_now for i in q["result"]["ids"][:cfg["max_seeds"]]))
+        seeds = [i for i in ranked if i not in chased][:cfg["max_seeds"]]
         for k, seed in enumerate(seeds):
-            if exhausted:
+            wants = 2 if k < cfg["citations_for_top"] else 1           # references, plus citations for the top ones
+            why = "budget" if exhausted else self.blocked("chase")
+            if why == "budget":
                 self.spent(s, notes, "Citations not followed for: " + ", ".join(seeds[k:]))
+                exhausted = True
+                break
+            if why == "share":
+                notes.append("Citations not followed (the chase share of the budget is used) for: "
+                             + ", ".join(seeds[k:]))
                 break
             try:
-                refs = self.tools.get_references(seed, actor="code:retrieve")
+                refs = self.tools.get_references(seed, actor="code:chase")
+                chased[seed] = [r["id"] for r in refs["references"]]
+                for r in refs["references"]:
+                    self.upsert(papers, r["id"], "title", r.get("title"), r.get("year"))
+                if wants == 2 and self.room("chase") >= 1:
+                    for r in self.tools.get_citations(seed, actor="code:chase")["cited_by"]:
+                        self.upsert(papers, r["id"], "title", r.get("title"), r.get("year"))
             except BudgetExhausted:
                 self.spent(s, notes, "Citations not followed for: " + ", ".join(seeds[k:]))
                 exhausted = True
                 break
-            chased[seed] = [r["id"] for r in refs["references"]]
-            for r in refs["references"]:
-                self.upsert(papers, r["id"], "title", r.get("title"), r.get("year"))
         return {"queries": queries, "papers": papers, "chased": chased, "notes": notes, "budget_exhausted": exhausted}
 
     # ---------- screen ----------
@@ -518,7 +562,7 @@ class Pipeline:
                 and "out of scope" not in (d.get("rationale") or "")]
         opened, left = [], []
         for pid in todo:
-            if exhausted or self.tools.available() <= 0:
+            if exhausted or self.room("full_record") <= 0:
                 left.append(pid)
                 continue
             try:
@@ -530,8 +574,12 @@ class Pipeline:
             self.upsert(papers, pid, "full", rec.get("title"), rec.get("year"), rec.get("venue"), record=rec)
             opened.append(pid)
         if left:
-            self.spent(s, notes, "Full records not opened (left unsure): " + ", ".join(left))
-            exhausted = True
+            if exhausted or self.tools.available() <= 0:
+                self.spent(s, notes, "Full records not opened (left unsure): " + ", ".join(left))
+                exhausted = True
+            else:
+                notes.append("Full records not opened (the full-record share of the budget is used; left "
+                             "unsure): " + ", ".join(left))
             for pid in left:
                 self.add_decision(s, decisions, "code:resolve", paper_id=pid, criteria_version=version,
                                   actor="combiner", verdict="unsure", reason="budget_exhausted",
@@ -553,23 +601,43 @@ class Pipeline:
             return {}
         status, decisions, notes = dict(s["status"]), list(s["decisions"]), list(s["notes"])
         exhausted, flagged, per_paper, sweep_done = s["budget_exhausted"], {}, set(), False
-        topic = words(next((q["text"] for q in s["queries"] if q["state"] == "run"), ""), 4)
-        if not exhausted:
+        superseded = {}
+        topics = [words(q["text"], 4) for q in s["queries"] if q["state"] == "run"]
+        for topic in (topics or [""])[:self.budget["status"]["notice_sweep_queries"]]:
+            if exhausted or self.room("status") <= 0:
+                break
             try:
                 res = self.tools.search_papers(f"retraction withdrawal expression of concern {topic}", None, 20,
                                                actor="code:status")
-                sweep_done = True
-                for r in res["results"]:
-                    if NOTICE_RE.search(r.get("title") or ""):
-                        notice = tokens(NOTICE_RE.sub(" ", r["title"]))
-                        for pid in inc:
-                            t = tokens(s["papers"][pid]["title"])
-                            if t and len(t & notice) / len(t) >= 0.6:
-                                flagged[pid] = (r["id"], r["title"], "notice_sweep")
             except BudgetExhausted:
                 exhausted = True
+                break
+            sweep_done = True
+            for r in res["results"]:
+                if NOTICE_RE.search(r.get("title") or ""):
+                    notice = tokens(NOTICE_RE.sub(" ", r["title"]))
+                    for pid in inc:
+                        t = tokens(s["papers"][pid]["title"])
+                        if t and len(t & notice) / len(t) >= 0.6:
+                            flagged[pid] = (r["id"], r["title"], "notice_sweep")
+        if self.budget["status"]["check_preprints"]:              # §4.1: one title search per preprint-like paper
+            for pid in [p for p in inc if s["papers"][p]["preprint_like"] and p not in flagged]:
+                if exhausted or self.room("status") <= 0:
+                    break
+                try:
+                    res = self.tools.search_papers(s["papers"][pid]["title"], None, 5, actor="code:status")
+                except BudgetExhausted:
+                    exhausted = True
+                    break
+                mine = tokens(s["papers"][pid]["title"])
+                for r in res["results"]:
+                    theirs = tokens(r.get("title"))
+                    if (r["id"] != pid and not PREPRINT_RE.search(r.get("venue") or "") and mine and theirs
+                            and len(mine & theirs) / len(mine | theirs) >= 0.6):
+                        superseded[pid] = r["id"]             # skeleton: title match only (no first-author check)
+                        break
         for pid in inc:
-            if pid in flagged or exhausted or self.tools.available() <= 0:
+            if pid in flagged or pid in superseded or exhausted or self.room("status") <= 0:
                 continue
             try:
                 cites = self.tools.get_citations(pid, actor="code:status")
@@ -583,7 +651,15 @@ class Pipeline:
         status_crit = next((c["id"] for c in crit["criteria"] if c["field"] == "status" and c["kind"] == "exclude"), None)
         unchecked = []
         for pid in inc:
-            if pid in flagged:
+            if pid in superseded:
+                check = StatusCheck(paper_id=pid, checked_turn=s["turn"], result="superseded", method="title_search",
+                                    evidence_id=superseded[pid])
+                if status_crit:
+                    self.add_decision(s, decisions, "code:status", paper_id=pid, criteria_version=version,
+                                      actor="status", verdict="exclude", criterion_id=status_crit,
+                                      quote=words(s["papers"][pid]["title"], 40), basis="title", quote_verified=True,
+                                      category_id=None, rationale=f"Journal version found: {superseded[pid]}.")
+            elif pid in flagged:
                 nid, ntitle, method = flagged[pid]
                 low = ntitle.lower()
                 kind = ("expression_of_concern" if "concern" in low else "withdrawal" if "withdraw" in low
@@ -603,9 +679,11 @@ class Pipeline:
                 unchecked.append(pid)
             self.L(s, "status_check", "code:status", check)
             status[pid] = check.model_dump(mode="json")
-        if unchecked or exhausted:
-            self.spent(s, notes, "Status not checked one by one for: " + ", ".join(
-                p for p in inc if status[p]["result"] in ("sweep_only", "unchecked")))
+        short = [p for p in inc if status[p]["result"] in ("sweep_only", "unchecked")]
+        if short and (unchecked or exhausted):
+            self.spent(s, notes, "Status not checked one by one for: " + ", ".join(short))
+        elif short:
+            notes.append("Status covered only by the notice sweep (the budget ran short) for: " + ", ".join(short))
         return {"status": status, "decisions": decisions, "notes": notes, "budget_exhausted": exhausted}
 
     # ---------- coverage ----------
