@@ -324,5 +324,117 @@ class TestLogAndCheckpoints(unittest.TestCase):
         self.assertEqual(out.returncode, 0)
 
 
+class Stopped(Exception):
+    """Like harness.ui.session.Stopped: the page ended the session while a gate was open."""
+
+
+class ScriptedUser:
+    """A minimal channel user: sends `messages` in turn, then /done."""
+    source = "sim"
+
+    def __init__(self, messages, answer=approve_all, fail_on_turn=None):
+        self.messages, self.answer, self.fail_on_turn, self.turn = list(messages), answer, fail_on_turn, 0
+
+    def next_message(self, agent_message):
+        self.turn += 1
+        if self.turn == self.fail_on_turn:
+            raise RuntimeError("the user side broke")
+        return self.messages.pop(0) if self.messages else None
+
+    def answer_gate(self, gate):
+        return self.answer(gate)
+
+    def close(self, agent_message):
+        pass
+
+
+class TestCheckpointerIsClosed(unittest.TestCase):
+    """The SQLite checkpoint connection is closed however the run ends."""
+
+    def run_agent(self, user, expect=None):
+        import sqlite3
+        opened, real = [], sqlite3.connect
+
+        def spy(*a, **kw):
+            conn = real(*a, **kw)
+            opened.append(conn)
+            return conn
+        agent, rec = make_agent()
+        with mock.patch.object(sqlite3, "connect", side_effect=spy):
+            if expect:
+                with self.assertRaises(expect):
+                    run_conversation(agent, user, rec, max_user_turns=6)
+            else:
+                run_conversation(agent, user, rec, max_user_turns=6)
+        self.assertEqual(len(opened), 1)
+        with self.assertRaises(sqlite3.ProgrammingError):          # closed: any use fails
+            opened[0].execute("select 1")
+        return agent, rec
+
+    def test_closed_after_a_normal_run(self):
+        agent, rec = self.run_agent(ScriptedUser([TASK, WHY]))
+        self.assertEqual(len(events(rec, "agent_message")), 2)
+        agent.close()                                                # a second close is harmless
+        with self.assertRaisesRegex(RuntimeError, "run has ended"):
+            agent.respond("More, please.", turn=3)
+
+    def test_closed_when_the_run_fails(self):
+        self.run_agent(ScriptedUser([TASK, WHY], fail_on_turn=2), expect=RuntimeError)
+
+    def test_closed_when_answer_gate_raises_stopped(self):
+        def stop(gate):
+            raise Stopped("the session was ended while a gate was open")
+        agent, rec = self.run_agent(ScriptedUser([TASK], answer=stop))
+        reply = events(rec, "agent_message")[0]["text"]
+        self.assertIn("session ended", reply)
+        self.assertEqual(events(rec, "gate_response"), [])
+
+
+class TestSessionStopped(unittest.TestCase):
+    """Anything raised by answer_gate is the session stopping, not an agent error."""
+
+    def check_stopped(self, exc, error_type):
+        def stop(gate):
+            raise exc
+        agent, rec = make_agent(answer=stop)
+        reply = agent.respond(TASK, turn=1)
+        self.assertIn("The session ended while the plan card (gplan-t1-r1) was waiting", reply)
+        self.assertEqual(events(rec, "agent_error"), [])
+        (ev,) = events(rec, "session_stopped")
+        self.assertEqual((ev["turn"], ev["gate_id"], ev["error_type"]), (1, "gplan-t1-r1", error_type))
+        log = log_entries(rec)
+        self.assertFalse([e for e in log if e.kind == "error"])
+        self.assertEqual(log[-1].kind, "agent_message")
+        self.assertEqual(log[-1].payload.text, reply)
+
+    def test_stopped_from_the_ui(self):
+        self.check_stopped(Stopped("the session was ended while a gate was open"), "Stopped")
+
+    def test_any_error_raised_by_answer_gate(self):
+        self.check_stopped(ValueError("answer is for gplan-t9-r1, not gplan-t1-r1"), "ValueError")
+
+    def test_internal_errors_are_still_agent_errors(self):
+        agent, rec = make_agent()
+        with mock.patch.object(agent.pipeline, "screen", side_effect=RuntimeError("boom")):
+            agent.graph = None
+            reply = agent.respond(TASK, turn=1)
+        self.assertTrue(reply.strip())
+        self.assertIn("internal error", reply)
+        self.assertEqual(len(events(rec, "agent_error")), 1)
+        self.assertEqual(events(rec, "session_stopped"), [])
+
+    def test_run_session_closes_the_agent(self):
+        with tempfile.TemporaryDirectory() as d, mock.patch.object(run, "RUNS_DIR", Path(d)), \
+                mock.patch.object(ProposedAgent, "close", autospec=True, side_effect=ProposedAgent.close) as close:
+            result = run.run_session("_toy", "sim", "proposed", models=FAKE, survey=lambda *a: None)
+        self.assertTrue(result.ok)
+        self.assertEqual(close.call_count, 1)
+
+    def test_baseline_close_is_a_no_op(self):
+        from harness.agents.baseline import BaselineAgent
+        from harness.channel import Agent
+        self.assertIs(BaselineAgent.close, Agent.close)
+
+
 if __name__ == "__main__":
     unittest.main()

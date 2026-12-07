@@ -46,6 +46,11 @@ class Agent(ABC):
         """Called once before turn 1 with the function that answers gates.
         Agents without gates (the baseline) ignore it."""
 
+    def close(self) -> None:
+        """Called once when the run ends, however it ends (the user is done,
+        the turn cap, an error, a stop). Release files and connections here.
+        Agents with nothing to release (the baseline) ignore it."""
+
 
 def is_done(msg: str | None) -> bool:
     return msg is None or msg.strip().lower().startswith(DONE)
@@ -72,15 +77,18 @@ class GateChannel:
 def run_conversation(agent: Agent, user: User, recorder, max_user_turns: int) -> None:
     gates = GateChannel(user, recorder)
     agent.bind_user(gates)
-    agent_message: str | None = None
-    for turn in range(1, max_user_turns + 1):
-        msg = user.next_message(agent_message)
-        if is_done(msg):
-            recorder.event("user_done", after_turn=turn - 1)
-            return
-        recorder.user_message(msg, turn=turn, source=user.source)
-        gates.turn = turn
-        agent_message = agent.respond(msg, turn=turn)
-        recorder.agent_message(agent_message, turn=turn)
-    recorder.event("max_user_turns_reached", max_user_turns=max_user_turns)
-    user.close(agent_message)
+    try:
+        agent_message: str | None = None
+        for turn in range(1, max_user_turns + 1):
+            msg = user.next_message(agent_message)
+            if is_done(msg):
+                recorder.event("user_done", after_turn=turn - 1)
+                return
+            recorder.user_message(msg, turn=turn, source=user.source)
+            gates.turn = turn
+            agent_message = agent.respond(msg, turn=turn)
+            recorder.agent_message(agent_message, turn=turn)
+        recorder.event("max_user_turns_reached", max_user_turns=max_user_turns)
+        user.close(agent_message)
+    finally:
+        agent.close()                  # also on errors, a stop raised from a gate, and Ctrl-C
