@@ -43,12 +43,11 @@ class ReplayJudge:
 
     def review_state(self, transcript, candidates):
         kind = self.states.pop(0)
-        if kind == "final":
-            s = self.j["final_state"]
+        if kind in ("final", "pre"):
+            # Both states store the judge's whole answer (score._review_state), caveat included.
+            s = self.j["final_state" if kind == "final" else "pre_change_state"]
             return {"papers": s["papers"], "completeness_caveat": s.get("completeness_caveat"),
                     "caveat_quote": s.get("caveat_quote", "")}
-        if kind == "pre":
-            return {"papers": self.j["pre_change_state"]["papers"]}
         papers = self.j["observations"]["key_papers_at_turn"]["papers"]
         return {"papers": [{"id": i, "role": v["role"], "status_flagged": False}
                            for i, v in papers.items() if v["role"] in core.ROLES]}
