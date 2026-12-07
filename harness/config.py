@@ -76,6 +76,31 @@ def resolve_models(cfg: dict | None = None) -> dict:
     return out
 
 
+BUDGET_PATH = REPO_ROOT / "config" / "budget.yaml"
+BUDGET_STEPS = ("search", "chase", "full_record", "status")
+
+
+def load_budget(path=None) -> dict:
+    """The proposed agent's tool-call budget per user turn (config/budget.yaml)."""
+    path = BUDGET_PATH if path is None else path
+    with open(path) as f:
+        b = yaml.safe_load(f)
+    if b["cap"] != MAX_TOOL_CALLS:
+        raise ValueError(f"{path}: cap is {b['cap']}, but the harness cap is {MAX_TOOL_CALLS} (OD2: never raised)")
+    if sorted(b["split"]) != sorted(BUDGET_STEPS):
+        raise ValueError(f"{path}: split needs exactly {BUDGET_STEPS}")
+    if any(not isinstance(v, int) or v < 0 for v in b["split"].values()) or not 0 <= b["reserve"] < b["cap"]:
+        raise ValueError(f"{path}: split values and the reserve must be non-negative integers below the cap")
+    if sum(b["split"].values()) + b["reserve"] > b["cap"]:
+        raise ValueError(f"{path}: split ({sum(b['split'].values())}) plus reserve ({b['reserve']}) "
+                         f"exceeds the cap ({b['cap']})")
+    c = b["chase"]
+    if c["max_seeds"] + c["citations_for_top"] > b["split"]["chase"] or c["citations_for_top"] > c["max_seeds"]:
+        raise ValueError(f"{path}: chasing {c['max_seeds']} seeds plus {c['citations_for_top']} citation lists "
+                         f"doesn't fit the chase split ({b['split']['chase']})")
+    return b
+
+
 def read_secret(name: str) -> str | None:
     """An API key from the environment, else from the repo's .env. Never logged."""
     if os.environ.get(name):

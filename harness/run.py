@@ -31,7 +31,8 @@ from .agents.proposed import ProposedAgent
 from .agents.proposed.prompts import prompts_sha256
 from .channel import run_conversation
 from .config import (
-    CASES_DIR, EFFORT, MAX_TOOL_CALLS, MAX_USER_TURNS, PROVIDERS, RUNS_DIR, load_models, resolve_models,
+    CASES_DIR, EFFORT, MAX_TOOL_CALLS, MAX_USER_TURNS, PROVIDERS, RUNS_DIR, load_budget, load_models,
+    resolve_models,
 )
 from .llm.pricing import run_cost
 from .metrics.score import score_run, write_scores
@@ -129,13 +130,16 @@ def check_provider(agent: str, models: dict) -> None:
 def build_agent(agent_name: str, models: dict, tools: MockSearch, recorder):
     """The proposed agent gets the tools only through BudgetedTools (DESIGN.md §3.6)."""
     if agent_name == "proposed":
-        return ProposedAgent(models, BudgetedTools(tools, recorder, cap=MAX_TOOL_CALLS), recorder)
+        budget = load_budget()
+        return ProposedAgent(models, BudgetedTools(tools, recorder, cap=budget["cap"], reserve=budget["reserve"]),
+                             recorder, budget=budget)
     return AGENTS[agent_name](models["agent_model"], tools, recorder, max_tool_calls=MAX_TOOL_CALLS)
 
 
 def proposed_config() -> dict:
     """config.json fields for the proposed agent (DESIGN.md §3.1)."""
-    return {"proposed_prompts_sha256": prompts_sha256(), "langgraph_version": version("langgraph")}
+    return {"proposed_prompts_sha256": prompts_sha256(), "langgraph_version": version("langgraph"),
+            "budget_plan": load_budget()}
 
 
 def default_user(mode: str, case: dict, tools, models: dict, recorder):

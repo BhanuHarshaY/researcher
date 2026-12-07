@@ -38,13 +38,14 @@ class BudgetedTools:
         self._recorder = recorder
         self.cap, self.reserve = cap, reserve
         self.turn, self.used, self._n = 0, 0, 0
+        self.by_actor: dict[str, int] = {}     # calls this turn per actor (one actor per retrieval step)
         self.on_call = on_call           # optional hook(name, input, actor, result) for the agent's log
         self.tool_defs = search.tool_defs
         self.corpus_sha256 = search.corpus_sha256
 
     # ---------- budget ----------
     def start_turn(self, turn: int) -> None:
-        self.turn, self.used = turn, 0
+        self.turn, self.used, self.by_actor = turn, 0, {}
 
     def remaining(self) -> int:
         return self.cap - self.used
@@ -52,6 +53,9 @@ class BudgetedTools:
     def available(self, use_reserve: bool = False) -> int:
         """Calls that may still run this turn."""
         return self.remaining() if use_reserve else max(0, self.remaining() - self.reserve)
+
+    def used_by(self, actor: str) -> int:
+        return self.by_actor.get(actor, 0)
 
     def state(self) -> dict:
         return {"cap": self.cap, "used": self.used, "reserve": self.reserve}
@@ -63,6 +67,7 @@ class BudgetedTools:
         if self.used >= limit:
             raise BudgetExhausted(self.used, limit, name)
         self.used += 1
+        self.by_actor[actor] = self.by_actor.get(actor, 0) + 1
         self._n += 1
         tool_use_id = f"pt{self.turn}_{self._n:03d}"
         self._recorder.tool_call(name, tool_input, tool_use_id, turn=self.turn)

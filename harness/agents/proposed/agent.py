@@ -22,6 +22,7 @@ from langgraph.checkpoint.sqlite import SqliteSaver
 from langgraph.types import Command
 
 from harness.channel import Agent
+from harness.config import load_budget
 from harness.contracts import GATE_ADAPTER
 from harness.contracts.log import ErrorInfo
 from harness.llm import make_client
@@ -39,10 +40,11 @@ RECURSION_LIMIT = 120
 class ProposedAgent(Agent):
     name = "proposed"
 
-    def __init__(self, models: dict, tools: BudgetedTools, recorder, llm=None):
+    def __init__(self, models: dict, tools: BudgetedTools, recorder, llm=None, budget: dict | None = None):
         if not isinstance(tools, BudgetedTools):
             raise TypeError("the proposed agent takes BudgetedTools only (DESIGN.md §3.6)")
         self.models, self.tools, self.recorder = models, tools, recorder
+        self.budget = budget or load_budget()          # the measured split (config/budget.yaml, §4.5)
         extra = {"fixtures": FIXTURES} if models["provider"] == "fake" else {}
         self.llm = llm or make_client("agent", models, **extra)
         self.pipeline = Pipeline(self)

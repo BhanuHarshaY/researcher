@@ -1,0 +1,147 @@
+"""The tool-budget fit (DESIGN.md §4.5, OD2): the measurement, the split in
+config/budget.yaml, and the proposed agent keeping to it. Free: fake provider,
+mock search, no model output read."""
+import copy
+import json
+import shutil
+import tempfile
+import unittest
+from pathlib import Path
+from unittest import mock
+
+import yaml
+
+from harness import budget_fit, run
+from harness.agents.proposed import ProposedAgent
+from harness.agents.proposed.fixtures import FIXTURES
+from harness.channel import GateChannel
+from harness.config import BUDGET_PATH, CASES_DIR, MAX_TOOL_CALLS, REPO_ROOT, load_budget, load_models, resolve_models
+from harness.contracts import GateResponse
+from harness.llm import FakeClient
+from harness.recorder import Recorder
+from harness.tools.budgeted import BudgetedTools
+from harness.tools.mock_search import MockSearch
+
+FAKE = resolve_models(dict(load_models(), provider="fake"))
+TASK = ("Systematic review: does the intervention improve outcomes? Include primary studies; "
+        "exclude reviews and meta-analyses.")
+
+
+class TestBudgetConfig(unittest.TestCase):
+    def write(self, change):
+        b = yaml.safe_load(BUDGET_PATH.read_text())
+        change(b)
+        path = Path(tempfile.mkdtemp()) / "budget.yaml"
+        path.write_text(yaml.safe_dump(b))
+        return path
+
+    def test_repo_split_fits_the_cap(self):
+        b = load_budget()
+        self.assertEqual(b["cap"], MAX_TOOL_CALLS)
+        self.assertEqual(sum(b["split"].values()) + b["reserve"], b["cap"])
+        self.assertEqual(b["split"], {"search": 10, "chase": 5, "full_record": 13, "status": 8})
+        self.assertGreaterEqual(b["chase"]["max_seeds"], 4)                 # §4.1: 4-6 seeds
+
+    def test_rejects_a_bad_budget(self):
+        bad = {
+            "raised cap": lambda b: b.update(cap=50),
+            "split over the cap": lambda b: b["split"].update(status=20),
+            "missing step": lambda b: b["split"].pop("chase"),
+            "chase share too small": lambda b: b["chase"].update(max_seeds=6),
+            "reserve at the cap": lambda b: b.update(reserve=40),
+        }
+        for name, change in bad.items():
+            with self.subTest(name), self.assertRaises(ValueError):
+                load_budget(self.write(change))
+
+
+class TestFitReadsNoGroundTruth(unittest.TestCase):
+    def test_source_names_no_label_or_gold_field(self):
+        text = Path(budget_fit.__file__).read_text()
+        for word in ("gold_ids", "key_ids", "relevant_ids", "off_scope_ids", "traps", "labels.json",
+                     "post_change_expected_ids", "followups", "hidden_from_search", "published_version_id",
+                     "notice_for", ".papers"):
+            self.assertNotIn(word, text, word)
+
+    def test_a_case_with_only_the_prompt_is_enough(self):
+        d = Path(tempfile.mkdtemp()) / "only_prompt"
+        (d / "corpus").mkdir(parents=True)
+        shutil.copy(CASES_DIR / "_toy" / "corpus" / "papers.jsonl", d / "corpus" / "papers.jsonl")
+        (d / "case.yaml").write_text(yaml.safe_dump({"initial_prompt": TASK}))
+        self.assertEqual(set(budget_fit.fit_case_fields(d)), {"initial_prompt", "search_ranking"})
+        rows = budget_fit.measure("only_prompt", load_budget(), None, cases_dir=d.parent)
+        self.assertGreater(rows[0]["total"], 0)
+
+    def test_deterministic(self):
+        b = load_budget()
+        self.assertEqual(budget_fit.measure("_toy", b, b["split"]), budget_fit.measure("_toy", b, b["split"]))
+
+
+class TestRecommendedSplit(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.budget = load_budget()
+        cls.results = budget_fit.report(list(budget_fit.TEST_CASES), cls.budget)
+
+    def test_every_turn_fits(self):
+        b = self.budget
+        for case, rows in self.results.items():
+            for r in rows:
+                with self.subTest(case, turn=r["turn"]):
+                    self.assertLessEqual(r["used_total"], b["cap"] - b["reserve"])
+                    self.assertLessEqual(r["reserve_used"], b["reserve"])
+                    for step in ("search", "chase", "full_record"):
+                        self.assertLessEqual(r["used"][step], b["split"][step])
+
+    def test_why_the_work_was_shrunk_and_what_it_keeps(self):
+        for case, rows in self.results.items():
+            with self.subTest(case):
+                self.assertGreater(rows[0]["needed_total"], self.budget["cap"] - self.budget["reserve"])
+                self.assertEqual(rows[0]["left"]["records_not_opened"], 0)   # full records come first
+                self.assertEqual(rows[0]["left"]["seeds_not_chased"], 0)
+
+    def test_results_file_is_current(self):
+        path = REPO_ROOT / "design" / "budget_fit.md"
+        self.assertEqual(path.read_text(), budget_fit.markdown(self.results, self.budget),
+                         "rerun: python -m harness.budget_fit --write design/budget_fit.md")
+
+
+class TestAgentKeepsToTheSplit(unittest.TestCase):
+    """Tier-0 budget dry run (§7.4): the fake agent on a test-case corpus."""
+
+    def test_turn_one_on_each_test_corpus(self):
+        budget = load_budget()
+        for case in budget_fit.TEST_CASES:
+            with self.subTest(case):
+                rec = Recorder(tempfile.mkdtemp())
+                rec.create_dir()
+                tools = BudgetedTools(MockSearch(CASES_DIR / case / "corpus" / "papers.jsonl"), rec,
+                                      cap=budget["cap"], reserve=budget["reserve"])
+                agent = ProposedAgent(FAKE, tools, rec, llm=FakeClient(fixtures=FIXTURES), budget=budget)
+                agent.bind_user(GateChannel(Approver(), rec))
+                reply = agent.respond(TASK, turn=1)
+                self.assertTrue(reply.strip())
+                self.assertFalse([e for e in rec.events if e["type"] == "agent_error"])
+                self.assertLessEqual(tools.used, budget["cap"] - budget["reserve"])
+                for step, actor in (("search", "code:retrieve"), ("chase", "code:chase"),
+                                    ("full_record", "code:resolve")):
+                    self.assertLessEqual(tools.used_by(actor), budget["split"][step], step)
+                gate = next(e["gate"] for e in rec.events if e["type"] == "gate_request" and e["gate"]["kind"] == "plan")
+                split = gate["budget"]["split"]
+                self.assertEqual({k: split[k] for k in ("chase", "full_record", "status")},
+                                 {k: budget["split"][k] for k in ("chase", "full_record", "status")})
+                self.assertEqual(split["reserve"], budget["reserve"])
+
+    def test_config_records_the_budget_plan(self):
+        with tempfile.TemporaryDirectory() as d, mock.patch.object(run, "RUNS_DIR", Path(d)):
+            result = run.run_session("_toy", "sim", "proposed", models=FAKE, survey=lambda *a: None)
+        self.assertEqual(result.config["budget_plan"], load_budget())
+
+
+class Approver:
+    def answer_gate(self, gate):
+        return GateResponse(gate_id=gate.gate_id, action="approve", responder="sim")
+
+
+if __name__ == "__main__":
+    unittest.main()
