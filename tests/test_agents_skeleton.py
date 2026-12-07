@@ -377,12 +377,15 @@ class TestRetrievalDetails(unittest.TestCase):
                                 r"reference lists not fetched for: T\d+ \(the chase share of the budget is used\)")
 
 
-def corpus_with_a_preprint(d: Path) -> Path:
+def _rec(pid, title, venue, abstract, **kw):
+    return {"id": pid, "doi": None, "title": title, "abstract": abstract, "year": 2021, "venue": venue,
+            "authors": ["A. Author"], "source": "openalex", "status": "published", "published_version_id": None,
+            "references": [], "cited_by": [], "passages": [], "hidden_from_search": False, "synthetic": True, **kw}
+
+
+def corpus_with_a_preprint(d: Path, extra=()) -> Path:
     """Four papers; P1 is a preprint whose journal version J1 has nearly the same title."""
-    def rec(pid, title, venue, abstract):
-        return {"id": pid, "doi": None, "title": title, "abstract": abstract, "year": 2021, "venue": venue,
-                "authors": ["A. Author"], "source": "openalex", "status": "published", "published_version_id": None,
-                "references": [], "cited_by": [], "passages": [], "hidden_from_search": False, "synthetic": True}
+    rec = _rec
     papers = [
         rec("P1", "Spaced retrieval practice improves exam scores in chemistry", "arXiv preprint",
             "Retrieval practice spaced across a chemistry course improved exam scores for undergraduate students."),
@@ -393,10 +396,73 @@ def corpus_with_a_preprint(d: Path) -> Path:
             "Weekly retrieval practice quizzes raised physics exam performance in a large undergraduate course."),
         rec("X2", "Retrieval practice in middle school science", "Science Teacher",
             "Middle school students practised retrieval before unit tests."),
-    ]
+    ] + list(extra)
     path = d / "papers.jsonl"
     path.write_text("\n".join(json.dumps(p) for p in papers) + "\n")
     return path
+
+
+# R1 is retracted: its retraction notice N1 cites it (found by get_citations); N1 itself isn't searchable.
+RETRACTED = [
+    _rec("R1", "Weekly quizzing improves exam scores in statistics courses", "Statistics Education Journal",
+         "Weekly retrieval practice quizzes improved exam scores for undergraduate statistics students."),
+    _rec("N1", "Retraction notice: Weekly quizzing improves exam scores in statistics courses",
+         "Statistics Education Journal", "", references=["R1"], hidden_from_search=True),
+]
+STATUS_CRITERION = {"id": "C9", "kind": "exclude", "field": "status", "checkable_at": "full",
+                    "text": "Retracted reports, or a preprint whose journal version exists"}
+
+
+def criteria_adding_status_on_change(req):
+    """Turn 1: no status criterion. The criteria change (a parent exists) adds one."""
+    out = FIXTURES["criteria"](req)
+    if json.loads(req["messages"][0]["content"].split("INPUT:\n", 1)[1]).get("parent"):
+        out["criteria"] = [c for c in out["criteria"] if c["id"] != "C9"] + [STATUS_CRITERION]
+    return out
+
+
+class TestStatusExclusionAddedLater(unittest.TestCase):
+    """A status criterion added by a later criteria change applies to status carried forward."""
+
+    CHANGE = "Please narrow it: exclude retracted papers and preprints that have a journal version."
+
+    def two_turns(self, extra=()):
+        rec = Recorder(tempfile.mkdtemp())
+        rec.create_dir()
+        tools = BudgetedTools(MockSearch(corpus_with_a_preprint(Path(rec.run_dir), extra)), rec)
+        llm = FakeClient(fixtures={**FIXTURES, "criteria": criteria_adding_status_on_change})
+        agent = ProposedAgent(FAKE, tools, rec, llm=llm)
+        agent.bind_user(GateChannel(SimpleUser(approve_all), rec))
+        agent.respond(TASK, turn=1)
+        agent.respond(self.CHANGE, turn=2)
+        self.assertFalse(events(rec, "agent_error"))
+        return rec, log_entries(rec)
+
+    def check(self, log, pid, result, kept):
+        checks = [e for e in log if e.kind == "status_check" and e.payload.paper_id == pid]
+        self.assertEqual([(e.turn, e.payload.result) for e in checks], [(1, result)])   # carried, not re-checked
+        v1, v2 = [e.payload for e in log if e.kind == "paper_set"]
+        self.assertEqual((v1.criteria_version, v2.criteria_version), (1, 2))
+        self.assertIn(pid, v1.included)                                   # turn 1: flagged and kept
+        self.assertNotIn(pid, v2.included)                                # turn 2: excluded under C9
+        for k in kept:
+            self.assertIn(k, v2.included)
+        (d,) = [e.payload for e in log if e.kind == "decision" and e.payload.actor == "status"
+                and e.payload.paper_id == pid]
+        self.assertEqual((d.criteria_version, d.verdict, d.criterion_id), (2, "exclude", "C9"))
+
+    def test_superseded_preprint(self):
+        rec, log = self.two_turns()
+        self.check(log, "P1", "superseded", kept=["J1"])
+        title_searches = [e for e in events(rec, "tool_call") if e["name"] == "search_papers"
+                          and e["input"]["query"].startswith("Spaced retrieval practice improves")]
+        self.assertEqual([e["turn"] for e in title_searches], [1])        # the preprint check isn't repeated
+
+    def test_retraction(self):
+        rec, log = self.two_turns(RETRACTED)
+        self.check(log, "R1", "retraction", kept=["J1", "X1"])
+        (c,) = [e.payload for e in log if e.kind == "status_check" and e.payload.paper_id == "R1"]
+        self.assertEqual((c.method, c.evidence_id), ("get_citations", "N1"))
 
 
 class TestSupersededPreprint(unittest.TestCase):

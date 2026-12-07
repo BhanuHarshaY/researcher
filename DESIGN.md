@@ -1488,7 +1488,9 @@ corpora with the `fake` provider:
   title-only papers and screener splits; status covers every included paper;
 - the expected-paper check costs no calls of its own;
 - notice-sweep queries are never repeated: a later turn sweeps only with the
-  topic words of its own new queries, and earlier sweep results still count.
+  topic words of its own new queries, and earlier sweep results still count;
+- the preprint check (one title search per preprint-like included paper)
+  runs once per paper, as in the agent.
 
 Every turn starts from the state the capped run reaches, so what earlier turns
 left undone (included papers not yet checked one by one) carries over to the
@@ -1508,7 +1510,7 @@ status wasn't checked one by one by the end of the turn ("sweep only"):
 
 | Case | Turn 1 | Turn 2 (criteria change) | Turn 3 and later |
 |---|---|---|---|
-| case 1 | needs **77** (10 / 5 / 13 / 49); left 41 | needs **63** (6 / 5 / 2 / 50); left 27 | turn 3 (criteria) needs 34 and clears the backlog; why-not 2 from the reserve |
+| case 1 | needs **77** (10 / 5 / 13 / 49); left 41 | needs **59** (6 / 5 / 2 / 46); left 23 | turn 3 (criteria) needs 28 and clears the backlog; why-not 2 from the reserve |
 | case 2 | needs **55** (10 / 5 / 5 / 35); left 19 | needs 30; clears the backlog | why-not 2 from the reserve; revisions need none |
 | case 3 | needs **61** (10 / 5 / 10 / 36); left 25 | needs **45** (6 / 5 / 1 / 33); left 9 | turn 3 (list decisions) needs none, so **the run ends with 9 sweep-only papers** |
 
@@ -1575,3 +1577,9 @@ shared interfaces (§3.1, §10), so all three of us review them.
    from `config/budget.yaml` (cap, reserve, split, chase and status settings)
    as `budget_plan`, one of the fields §3.1 lists. Baseline runs don't get
    it, so their `config.json` is unchanged.
+4. **Plan-card wording and the samples.** The plan card (G1) now shows the
+   status share as "status checks: at least N, plus any budget the other
+   steps leave unused", instead of "N status checks", because status takes
+   whatever the earlier steps leave unused. `design/samples/gate_plan.txt` and
+   the identical `text` of the plan gate in `design/samples/gate_messages.json`
+   changed to the same wording (§3.7).
