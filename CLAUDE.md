@@ -96,7 +96,7 @@ The case 1–2 final baselines were run with `claude-opus-5-5`, as their `config
 ├── shared/
 │   ├── metrics.md               # shared core metric list (submitted)
 │   ├── survey_interview.md      # shared survey + interview questions (submitted)
-│   └── sim_gate_rules.md        # sim-user gate rules SG1-SG9 (placeholder until Vishwani's rules land)
+│   └── sim_gate_rules.md        # sim-user gate rules SG1-SG9 (draft for team review; freezes Dec 9)
 └── runs/                        # outputs (committed for the 5 baseline runs per case)
 ```
 

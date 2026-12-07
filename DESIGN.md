@@ -1333,6 +1333,7 @@ to an old one. Until Dec 2, owners may adjust their "owner default" decisions
 | 1 Dec 2026 | v1 frozen. Team decisions: OD2, OD3, OD7, OD8, OD9, OD12, OD14, OD18, OD19, OD20, OD22, OD23, OD24 | Phase 0 review | Team |
 | 1 Dec 2026 | Owner defaults adopted: OD4, OD5, OD6, OD10, OD11 (one dev case first), OD13, OD15, OD16, OD17, OD21 (Gemini models) | Phase 0 review; owners may adjust until Dec 2 | Team |
 | 2 Dec 2026 | Contracts v1 clarifications (listed below): choices made in `harness/contracts/` where §3.2–3.3 were silent or the samples differed from the tables. §3 text is unchanged | Implementing the shared models (Phase 0) | Pending team review in the contracts PR |
+| 7 Dec 2026 | Sim gate rules as written in `shared/sim_gate_rules.md`: seven changes from §3.5 (listed below). §3.5 text is unchanged | Writing the rules and their code checks (Phase 1) | Pending team review in the sim gate rules PR |
 
 ### 2 Dec 2026: Contracts v1 clarifications
 
@@ -1419,3 +1420,51 @@ the models, schemas and this entry change in the same PR.
     messages `{text}`, `tool_call` `{name, input}`, `tool_result` `{name, ids,
     sha256, is_error}`, `budget` `{cap, used, reserve, event}` and `error`
     `{message, node?}`.
+
+### 7 Dec 2026: Sim gate rules as written (§3.5)
+
+**Status: pending team review in the sim gate rules PR**
+(`feat/users-sim-gate-rules`). `shared/sim_gate_rules.md` holds the rules the
+simulated user gets, and `harness/users/sim_gate.py` holds their code checks.
+They differ from §3.5 in seven ways:
+
+1. **SG2 covers plans the persona describes.** A persona can describe things
+   the script only sends later, such as a narrowing, more criteria or a paper
+   to ask about. The rule says not to act on them, or hint at them, in a gate
+   before sending that message. Code checks every answer against the scripted
+   messages not sent yet. Apart from common review words and words under 4
+   letters, a word from one of them may appear in the note or in an edit's
+   text only if the conversation has already shown it: in the researcher's
+   messages, this gate or an earlier one. A scope change is checked against
+   the researcher's own words only, since the gate always shows the category's
+   label.
+2. **SG3: remove a criterion only if it contradicts what you have said.**
+   §3.5's "edit only to restate what you have said" would let the simulated
+   user remove sensible criteria the agent added, such as excluding reviews,
+   just because the researcher never mentioned them.
+3. **SG5: name an expected paper only if the researcher has already named it
+   in a chat message**, not "if your persona names it". A persona can name a
+   paper that the script asks about only later. Naming it at an earlier gate
+   would give the proposed agent information the baseline gets later.
+4. **SG5 moves are spelled out.** A move goes only to exclude, at most 3 per
+   gate, with the criterion id the contracts require (one shown on this gate
+   or an earlier one). It needs a status flag or an out-of-scope category that
+   the gate shows, on a paper the gate doesn't already exclude. On a one-item
+   "Add X?" gate the answer is approve (keeping the proposed section) or a move
+   to exclude, which is how the simulated user says no. §3.5 gives only the
+   approve half.
+5. **SG9: no `remove_section` or `reorder_sections`.** §3.5 allows only adding
+   or renaming a section and moving a paper, and rules out edits for order.
+6. **A note longer than one sentence is cut to its first sentence** (logged as
+   `sim_gate_fix`) instead of turning the whole answer into a fallback.
+7. **A rule break falls back to approve with no retry.** A structurally
+   invalid answer still gets one retry, as before. A retry after a rule break
+   would have to name the rule, and for SG2 that would put words from unsent
+   scripted messages into the prompt. Code checks SG1–SG6 and SG9 (the "What
+   code checks" table in the rules file), where §3.5's Mechanics paragraph
+   names SG5, SG6 and SG9. `sim_gate_fallback` events now carry `reason`:
+   `invalid` or `rules`.
+
+Two open questions stay in the rules file: how code tells a one-item "Add X?"
+gate from an ordinary paper-set gate with one paper, and who sets
+`checkable_at` on an added criterion.
