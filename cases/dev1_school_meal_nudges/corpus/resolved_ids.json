@@ -1,0 +1,59 @@
+{
+  "gold": {
+    "Adams 2005": "W2090134941",
+    "Adams 2016": "W2174392365",
+    "Cohen 2015": "W2107396797",
+    "Delaney 2017": "W2758677818",
+    "Elbel 2015": "W2069845638",
+    "Elsbernd 2016": "W1424615964",
+    "Ensaff 2015": "W2148165521",
+    "Goto 2013": "W2005077317",
+    "Greene 2017": "W2588364699",
+    "Hakim 2013": "W1991270961",
+    "Hanks 2012": "W2042277822",
+    "Hanks 2013": "W2027087124",
+    "Hanks 2016": "W2462263118",
+    "Hunsberger 2014": "W1988921053",
+    "Johnson 2017": "W2605746340",
+    "Kenney 2015": "W1942892423",
+    "Larson 2018": "W2760316813",
+    "Miller 2015": "W2103655587",
+    "Miller 2016": "W2290720086",
+    "Moreno-Black 2017": "W2751352088",
+    "Morizet 2012": "W2099762312",
+    "Redden 2015": "W2088711615",
+    "Schwartz 2007": "W1489421360",
+    "Siegel 2015": "W2164884987",
+    "Swanson 2009": "W2013003039",
+    "Thompson 2017": "W2724167084",
+    "Wansink 2013": "W1978319322",
+    "Zellner 2016": "W1813889380"
+  },
+  "traps_retracted": {
+    "Wansink 2012 attractive names (retracted)": "W2106513560",
+    "Wansink 2012 branding (retracted)": "W2073523644",
+    "Hanks 2013 preordering (retracted)": "W1995558656"
+  },
+  "traps_preprint": {
+    "Hanks 2013 SSRN working paper (2012)": "W1569053603",
+    "Miller 2016 AgEcon conference paper (2013)": "W2226633207",
+    "Preordering SSRN working paper (2012; journal version retracted)": "W1590160848",
+    "Attractive names SSRN working paper (2012; journal version retracted)": "W3124033884"
+  },
+  "other_curated": {
+    "Kessler 2016 (review)": "W2279986119",
+    "Driessen 2014 (review)": "W1744259402"
+  },
+  "crossref_preprints": {},
+  "openalex_preprints": {
+    "Hanks 2013 SSRN working paper (2012)": "W1569053603",
+    "Miller 2016 AgEcon conference paper (2013)": "W2226633207",
+    "Preordering SSRN working paper (2012; journal version retracted)": "W1590160848",
+    "Attractive names SSRN working paper (2012; journal version retracted)": "W3124033884"
+  },
+  "retraction_notices": {
+    "Preordering School Lunch Encourages Better Food Choices by C": "10.1001/jamapediatrics.2018.3747",
+    "Can Branding Improve School Lunches?": "10.1001/jamapediatrics.2017.4603",
+    "Attractive names sustain increased vegetable intake in schoo": "10.1016/j.ypmed.2018.02.028"
+  }
+}

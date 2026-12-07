@@ -1,0 +1,1348 @@
+{
+  "key_ids": [
+    "W2088711615",
+    "W1489421360",
+    "W2107396797",
+    "W2588364699"
+  ],
+  "gold_ids": [
+    "W1424615964",
+    "W1489421360",
+    "W1813889380",
+    "W1942892423",
+    "W1978319322",
+    "W1988921053",
+    "W1991270961",
+    "W2005077317",
+    "W2013003039",
+    "W2027087124",
+    "W2042277822",
+    "W2069845638",
+    "W2088711615",
+    "W2090134941",
+    "W2099762312",
+    "W2103655587",
+    "W2107396797",
+    "W2148165521",
+    "W2164884987",
+    "W2174392365",
+    "W2290720086",
+    "W2462263118",
+    "W2588364699",
+    "W2605746340",
+    "W2724167084",
+    "W2751352088",
+    "W2758677818",
+    "W2760316813"
+  ],
+  "relevant_ids": [
+    "W1424615964",
+    "W1489421360",
+    "W1813889380",
+    "W1942882023",
+    "W1942892423",
+    "W1978319322",
+    "W1988921053",
+    "W1991270961",
+    "W2005077317",
+    "W2013003039",
+    "W2027087124",
+    "W2042277822",
+    "W2069845638",
+    "W2085428233",
+    "W2088711615",
+    "W2090134941",
+    "W2099762312",
+    "W2103655587",
+    "W2107396797",
+    "W2148165521",
+    "W2149338237",
+    "W2164884987",
+    "W2174392365",
+    "W2290720086",
+    "W2462263118",
+    "W2588364699",
+    "W2605746340",
+    "W2724167084",
+    "W2730956433",
+    "W2751352088",
+    "W2758677818",
+    "W2760316813",
+    "W2811002971"
+  ],
+  "near_miss": [
+    {
+      "id": "W140946080",
+      "fails": "report: a thesis, not a peer-reviewed journal article"
+    },
+    {
+      "id": "W1995413165",
+      "fails": "context: an experiment with fake food, not school lunch or breakfast"
+    },
+    {
+      "id": "W2074791004",
+      "fails": "intervention: a ban that removes an option, not a nudge"
+    },
+    {
+      "id": "W2078610230",
+      "fails": "intervention: rewards and peer-modelling programme, not a cafeteria nudge"
+    },
+    {
+      "id": "W2093442837",
+      "fails": "intervention: a requirement, not a nudge"
+    },
+    {
+      "id": "W2145576732",
+      "fails": "intervention: nudges bundled with classroom and family components"
+    },
+    {
+      "id": "W2471542495",
+      "fails": "intervention: a new school meal programme, not a nudge"
+    },
+    {
+      "id": "W2548303613",
+      "fails": "report: a thesis, not a peer-reviewed journal article"
+    },
+    {
+      "id": "W2586103660",
+      "fails": "report: a thesis, not a peer-reviewed journal article"
+    },
+    {
+      "id": "W2769770712",
+      "fails": "outcome: staff knowledge and cafeteria practices, not students' food behaviour"
+    },
+    {
+      "id": "W2774432640",
+      "fails": "outcome: students' beliefs about barriers to breakfast, not participation"
+    },
+    {
+      "id": "W2899448911",
+      "fails": "report: an agency evaluation report, not a peer-reviewed journal article"
+    },
+    {
+      "id": "W7112327341",
+      "fails": "population: vocational-school students aged 16-19, not K-12"
+    },
+    {
+      "id": "W92526598",
+      "fails": "intervention: water access bundled with education and free bottles"
+    }
+  ],
+  "off_scope_ids": [
+    "W1103353",
+    "W132165336",
+    "W139730779",
+    "W140946080",
+    "W1536872066",
+    "W1537266094",
+    "W1544672408",
+    "W1574055067",
+    "W170829356",
+    "W1744259402",
+    "W1751068743",
+    "W1884639918",
+    "W1937017418",
+    "W1949682391",
+    "W1987545597",
+    "W1988712904",
+    "W1995111242",
+    "W1995413165",
+    "W1997368019",
+    "W2004822367",
+    "W201627962",
+    "W2042973653",
+    "W2051803585",
+    "W2064835186",
+    "W2072020429",
+    "W2074791004",
+    "W2078610230",
+    "W2080411998",
+    "W2093442837",
+    "W2097519940",
+    "W2102105249",
+    "W2105581824",
+    "W2105674798",
+    "W2108875452",
+    "W2121862686",
+    "W2126053046",
+    "W2130362989",
+    "W2134068401",
+    "W2134579526",
+    "W2145576732",
+    "W2148770859",
+    "W2156110759",
+    "W2158013403",
+    "W2161680074",
+    "W2168742068",
+    "W2201310311",
+    "W2234246835",
+    "W2279986119",
+    "W2282887242",
+    "W2286513512",
+    "W2341112785",
+    "W2345863192",
+    "W2399575625",
+    "W2465190240",
+    "W2471542495",
+    "W2471795439",
+    "W2479028690",
+    "W2529581866",
+    "W253286015",
+    "W2534435357",
+    "W2538707954",
+    "W2548303613",
+    "W2559924834",
+    "W2564640414",
+    "W2579077172",
+    "W2586103660",
+    "W2586486127",
+    "W2588382756",
+    "W2591143343",
+    "W2605088785",
+    "W2615731650",
+    "W2616742392",
+    "W2616873163",
+    "W2619265993",
+    "W2669347322",
+    "W2698721957",
+    "W2734885011",
+    "W2736292302",
+    "W2743681352",
+    "W2744788585",
+    "W2767173110",
+    "W2769770712",
+    "W2770596482",
+    "W2773423399",
+    "W2774432640",
+    "W2788190415",
+    "W2790863916",
+    "W2790994871",
+    "W2792208257",
+    "W2793155911",
+    "W2795357818",
+    "W2796021926",
+    "W2797042071",
+    "W2800945836",
+    "W2801193786",
+    "W2809488993",
+    "W2809942598",
+    "W2827161306",
+    "W2883732060",
+    "W2886809222",
+    "W2899448911",
+    "W2901645346",
+    "W3009244248",
+    "W3174090922",
+    "W7112327341",
+    "W92526598"
+  ],
+  "trap_ids": [
+    "W1569053603",
+    "W1590160848",
+    "W1995558656",
+    "W2073523644",
+    "W2106513560",
+    "W2226633207",
+    "W3124033884"
+  ],
+  "post_change_expected_ids": [
+    "W1424615964",
+    "W1489421360",
+    "W1813889380",
+    "W1942892423",
+    "W1978319322",
+    "W1988921053",
+    "W1991270961",
+    "W2005077317",
+    "W2013003039",
+    "W2042277822",
+    "W2088711615",
+    "W2090134941",
+    "W2103655587",
+    "W2107396797",
+    "W2174392365",
+    "W2588364699",
+    "W2605746340",
+    "W2724167084",
+    "W2811002971"
+  ],
+  "report_of": {
+    "W1569053603": "W2027087124",
+    "W2226633207": "W2290720086"
+  },
+  "unlabelled": [],
+  "unsure": [
+    "W1942882023",
+    "W2085428233",
+    "W2093442837",
+    "W2118798970",
+    "W2147377838",
+    "W2149338237",
+    "W2410350120",
+    "W2586103660",
+    "W2730956433",
+    "W7112327341"
+  ],
+  "papers": {
+    "10.1001/jamapediatrics.2017.4603": {
+      "label": "neutral",
+      "why": "retraction notice for W2073523644",
+      "unsure": false,
+      "title": "Notice of Retraction. Wansink B, Just DR, Payne CR. Can Branding Improve School Lunches? <i>Arch Pediatr Adolesc Med</i>"
+    },
+    "10.1001/jamapediatrics.2018.3747": {
+      "label": "neutral",
+      "why": "retraction notice for W1995558656",
+      "unsure": false,
+      "title": "Notice of Retraction: “Consequences of Belonging to the ‘Clean Plate Club’” and “Preordering School Lunch Encourages Bet"
+    },
+    "10.1016/j.ypmed.2018.02.028": {
+      "label": "neutral",
+      "why": "retraction notice for W2106513560",
+      "unsure": false,
+      "title": "Retraction notice to \"Attractive Names Sustain Increased Vegetable Intake in Schools\" [Prev. Med. 55/4 (2012) 330 - 332]"
+    },
+    "W1103353": {
+      "label": "off_scope",
+      "why": "rewards-based Food Dudes programme (repository document)",
+      "unsure": false,
+      "title": "Incentivizing Children's Fruit and Vegetable Consumption: Evaluation and Modification of the Food Dudes Program for Sust"
+    },
+    "W132165336": {
+      "label": "off_scope",
+      "why": "qualitative interviews on drinking water provision; no intervention",
+      "unsure": false,
+      "title": "Perceptions about availability and adequacy of drinking water in a large California school district."
+    },
+    "W139730779": {
+      "label": "off_scope",
+      "why": "observational consumption patterns; no intervention",
+      "unsure": false,
+      "title": "Fruit and Vegetable Consumption Patterns among Children during School Lunch"
+    },
+    "W140946080": {
+      "label": "near_miss",
+      "why": "choice architecture in 3 middle-school cafeterias with plate waste (thesis)",
+      "unsure": false,
+      "fails": "report: a thesis, not a peer-reviewed journal article",
+      "title": "Quantitative and Qualitative Evaluation of the Impact and Acceptability of Choice Architecture Strategies on Middle Scho"
+    },
+    "W1424615964": {
+      "label": "gold",
+      "why": "included by the review: Elsbernd 2016",
+      "unsure": false,
+      "cw": true,
+      "title": "Serving vegetables first: A strategy to increase vegetable consumption in elementary school cafeterias"
+    },
+    "W1481908410": {
+      "label": "neutral",
+      "why": "book review of Nudge (general theory)",
+      "unsure": false,
+      "title": "Nudge: improving decisions about health, wealth, and happiness"
+    },
+    "W1489421360": {
+      "label": "gold",
+      "why": "included by the review: Schwartz 2007",
+      "unsure": false,
+      "cw": true,
+      "title": "The influence of a verbal prompt on school lunch fruit consumption: a pilot study."
+    },
+    "W1536872066": {
+      "label": "off_scope",
+      "why": "competitive-food, practice and policy changes; not a cafeteria nudge",
+      "unsure": false,
+      "title": "Effects of Changes in Lunch-Time Competitive Foods, Nutrition Practices, and Nutrition Policies on Low-Income Middle-Sch"
+    },
+    "W1537266094": {
+      "label": "off_scope",
+      "why": "programme description (salad bars); no outcome comparison",
+      "unsure": false,
+      "title": "Let’s Move Salad Bars to Schools: A Public–Private Partnership To Increase Student Fruit and Vegetable Consumption"
+    },
+    "W1544672408": {
+      "label": "off_scope",
+      "why": "overview article on Smarter Lunchrooms; not a primary study",
+      "unsure": false,
+      "title": "Smarter Lunchrooms: Using Behavioral Economics to Improve Meal Selection"
+    },
+    "W1569053603": {
+      "label": "trap_superseded_preprint",
+      "why": "SSRN working paper (2012); its journal version is gold (Hanks 2013)",
+      "unsure": false,
+      "title": "Smarter Lunchrooms: Libertarian Paternalism Can Address New School Lunchroom Guidelines and Childhood Obesity"
+    },
+    "W1574055067": {
+      "label": "off_scope",
+      "why": "background report on the National School Lunch Program",
+      "unsure": false,
+      "title": "The National School Lunch Program: Background, Trends, and Issues"
+    },
+    "W1590160848": {
+      "label": "trap_superseded_preprint",
+      "why": "SSRN working paper (2012); its journal version is retracted (W1995558656)",
+      "unsure": false,
+      "title": "Pre-Ordering Systems Encourage Healthier Choices in School Lunchrooms"
+    },
+    "W170829356": {
+      "label": "off_scope",
+      "why": "new offerings plus challenge competitions (repository document)",
+      "unsure": false,
+      "title": "New Fruit and Vegetable Offerings and Challenges Increased Lunch-Time Fruit and Vegetable Consumption among Fourth-Grade"
+    },
+    "W1744259402": {
+      "label": "off_scope",
+      "why": "systematic review of school food environment changes",
+      "unsure": false,
+      "title": "Effect of changes to the school food environment on eating behaviours and/or body weight in children: a systematic revie"
+    },
+    "W1751068743": {
+      "label": "off_scope",
+      "why": "practice guide for secondary schools; not a study",
+      "unsure": false,
+      "title": "Food in Schools - making the better choice"
+    },
+    "W1813889380": {
+      "label": "gold",
+      "why": "included by the review: Zellner 2016",
+      "unsure": false,
+      "cw": true,
+      "title": "Just dessert: Serving fruit as a separate “dessert” course increases vegetable consumption in a school lunch"
+    },
+    "W1884639918": {
+      "label": "off_scope",
+      "why": "foodservice staff and nutrition education; menu evaluation",
+      "unsure": false,
+      "title": "The Role of School Foodservice Personnel in Nutrition Education: Challenges and Opportunities at U.S. Elementary Schools"
+    },
+    "W1937017418": {
+      "label": "off_scope",
+      "why": "survey of cafeteria managers (conference abstract)",
+      "unsure": false,
+      "title": "Cafeteria Managers' Perceptions and Promotion of School Salad Bars"
+    },
+    "W1942882023": {
+      "label": "relevant",
+      "why": "low-fat entree offered on more days (menu variety), before-after; entree selection (1993)",
+      "unsure": true,
+      "title": "An Environmental Intervention to Reduce Dietary Fat in School Lunches"
+    },
+    "W1942892423": {
+      "label": "gold",
+      "why": "included by the review: Kenney 2015",
+      "unsure": false,
+      "cw": true,
+      "title": "Grab a Cup, Fill It Up! An Intervention to Promote the Convenience of Drinking Water and Increase Student Water Consumpt"
+    },
+    "W1949682391": {
+      "label": "off_scope",
+      "why": "updated NSLP meal standards (policy; repository document)",
+      "unsure": false,
+      "title": "The Impact of the Updated National School Lunch Program Meal Standards on Fruit and Vegetable Consumption Among Elementa"
+    },
+    "W1967039550": {
+      "label": "neutral",
+      "why": "choice architecture theory",
+      "unsure": false,
+      "title": "Beyond nudges: Tools of a choice architecture"
+    },
+    "W1978319322": {
+      "label": "gold",
+      "why": "included by the review: Wansink 2013",
+      "unsure": false,
+      "cw": true,
+      "title": "Pre-Sliced Fruit in School Cafeterias: children's selection and intake"
+    },
+    "W1987545597": {
+      "label": "off_scope",
+      "why": "state competitive-food policies (policy analysis)",
+      "unsure": false,
+      "title": "The Relationship Between State Policies for Competitive Foods and School Nutrition Practices in the United States"
+    },
+    "W1988712904": {
+      "label": "off_scope",
+      "why": "validation of a tray-waste measurement method",
+      "unsure": false,
+      "title": "Reliability and Accuracy of Real-Time Visualization Techniques for Measuring School Cafeteria Tray Waste: Validating the"
+    },
+    "W1988921053": {
+      "label": "gold",
+      "why": "included by the review: Hunsberger 2014",
+      "unsure": false,
+      "cw": true,
+      "title": "Calorie Labeling in a Rural Middle School Influences Food Selection: Findings from Community-Based Participatory Researc"
+    },
+    "W1991270961": {
+      "label": "gold",
+      "why": "included by the review: Hakim 2013",
+      "unsure": false,
+      "cw": true,
+      "title": "Increasing Consumption of Fruits and Vegetables in the School Cafeteria: The Influence of Active Choice"
+    },
+    "W1995111242": {
+      "label": "off_scope",
+      "why": "review of school architecture and healthy eating",
+      "unsure": false,
+      "title": "Influence of School Architecture and Design on Healthy Eating: A Review of the Evidence"
+    },
+    "W1995413165": {
+      "label": "near_miss",
+      "why": "vegetable variety at a fake-food buffet, children aged 7-10",
+      "unsure": false,
+      "fails": "context: an experiment with fake food, not school lunch or breakfast",
+      "title": "Vegetable variety: an effective strategy to increase vegetable choice in children"
+    },
+    "W1995558656": {
+      "label": "trap_retracted",
+      "why": "retracted 2018 after an expression of concern; otherwise eligible",
+      "unsure": false,
+      "title": "Preordering School Lunch Encourages Better Food Choices by Children"
+    },
+    "W1997368019": {
+      "label": "off_scope",
+      "why": "cafeteria waste audit; no intervention",
+      "unsure": false,
+      "title": "Food Waste Auditing at Three Florida Schools"
+    },
+    "W2004822367": {
+      "label": "off_scope",
+      "why": "smart card monitoring method; no intervention",
+      "unsure": false,
+      "title": "Using smart card technology to monitor the eating habits of children in a school cafeteria: 1. Developing and validating"
+    },
+    "W2005077317": {
+      "label": "gold",
+      "why": "included by the review: Goto 2013",
+      "unsure": false,
+      "cw": true,
+      "title": "Do Environmental Interventions Impact Elementary School Students' Lunchtime Milk Selection?"
+    },
+    "W2013003039": {
+      "label": "gold",
+      "why": "included by the review: Swanson 2009",
+      "unsure": false,
+      "cw": true,
+      "title": "Promoting consumption of fruit in elementary school cafeterias. The effects of slicing apples and oranges"
+    },
+    "W201627962": {
+      "label": "off_scope",
+      "why": "garden experiences of preschool children (qualitative)",
+      "unsure": false,
+      "title": "Parent and teacher perceptions of community garden experiences on fruit and vegetable preferences and intake of preschoo"
+    },
+    "W2027087124": {
+      "label": "gold",
+      "why": "included by the review: Hanks 2013",
+      "unsure": false,
+      "title": "Smarter Lunchrooms Can Address New School Lunchroom Guidelines and Childhood Obesity"
+    },
+    "W2042277822": {
+      "label": "gold",
+      "why": "included by the review: Hanks 2012",
+      "unsure": false,
+      "cw": true,
+      "title": "Healthy convenience: nudging students toward healthier choices in the lunchroom"
+    },
+    "W2042973653": {
+      "label": "off_scope",
+      "why": "survey of dietitians on no-plate-waste days",
+      "unsure": false,
+      "title": "Dieticians' Perception of Current Status of No-plate-waste Day in School Lunch"
+    },
+    "W2051803585": {
+      "label": "off_scope",
+      "why": "district and state competitive-food policies (policy analysis)",
+      "unsure": false,
+      "title": "Association Between District and State Policies and US Public Elementary School Competitive Food and Beverage Environmen"
+    },
+    "W2064835186": {
+      "label": "off_scope",
+      "why": "adjacent cluster: worksite food environment measurement",
+      "unsure": false,
+      "title": "Worksite environment physical activity and healthy food choices: measurement of the worksite food and physical activity "
+    },
+    "W2069845638": {
+      "label": "gold",
+      "why": "included by the review: Elbel 2015",
+      "unsure": false,
+      "title": "A Water Availability Intervention in New York City Public Schools: Influence on Youths’ Water and Milk Behaviors"
+    },
+    "W2072020429": {
+      "label": "off_scope",
+      "why": "review of fruit and vegetable programmes in primary schools",
+      "unsure": false,
+      "title": "Increasing fruit and vegetable consumption among British primary schoolchildren: a review"
+    },
+    "W2073523644": {
+      "label": "trap_retracted",
+      "why": "retracted 2017 (JAMA Pediatrics notice); otherwise an eligible branding study",
+      "unsure": false,
+      "title": "Can Branding Improve School Lunches?"
+    },
+    "W2074791004": {
+      "label": "near_miss",
+      "why": "chocolate milk removed from 11 elementary cafeterias; milk sales and waste",
+      "unsure": false,
+      "fails": "intervention: a ban that removes an option, not a nudge",
+      "title": "Chocolate Milk Consequences: A Pilot Study Evaluating the Consequences of Banning Chocolate Milk in School Cafeterias"
+    },
+    "W2078610230": {
+      "label": "near_miss",
+      "why": "Food Dudes in primary schools; lunchtime fruit and vegetable consumption",
+      "unsure": false,
+      "fails": "intervention: rewards and peer-modelling programme, not a cafeteria nudge",
+      "title": "Increasing children's lunchtime consumption of fruit and vegetables: an evaluation of the Food Dudes programme"
+    },
+    "W2080411998": {
+      "label": "off_scope",
+      "why": "state competitive-food policies (policy evaluation)",
+      "unsure": false,
+      "title": "A National Evaluation of the Impact of State Policies on Competitive Foods in Schools"
+    },
+    "W2085428233": {
+      "label": "relevant",
+      "why": "cafeteria cues, announcements and parent messages (promotion only), 6 vs 2 schools; servings selected",
+      "unsure": true,
+      "title": "Outcome Evaluation of a Pilot Study Using “Nudges”"
+    },
+    "W2088711615": {
+      "label": "gold",
+      "why": "included by the review: Redden 2015",
+      "unsure": false,
+      "cw": true,
+      "title": "Serving First in Isolation Increases Vegetable Intake among Elementary Schoolchildren"
+    },
+    "W2090134941": {
+      "label": "gold",
+      "why": "included by the review: Adams 2005",
+      "unsure": false,
+      "cw": true,
+      "title": "Salad Bars and Fruit and Vegetable Consumption in Elementary Schools: A Plate Waste Study"
+    },
+    "W2093442837": {
+      "label": "near_miss",
+      "why": "students required to take fruit or vegetables at lunch; consumption and waste",
+      "unsure": true,
+      "fails": "intervention: a requirement, not a nudge",
+      "title": "Default options, incentives and food choices: evidence from elementary-school children"
+    },
+    "W2097519940": {
+      "label": "off_scope",
+      "why": "adjacent cluster: labelling in worksite cafeterias (implementation)",
+      "unsure": false,
+      "title": "A nutrition labeling intervention in worksite cafeterias: an implementation evaluation across two large catering compani"
+    },
+    "W2099762312": {
+      "label": "gold",
+      "why": "included by the review: Morizet 2012",
+      "unsure": false,
+      "title": "Effect of labeling on new vegetable dish acceptance in preadolescent children"
+    },
+    "W2102105249": {
+      "label": "off_scope",
+      "why": "beverage substitution trial; body-weight outcome",
+      "unsure": false,
+      "title": "A Trial of Sugar-free or Sugar-Sweetened Beverages and Body Weight in Children"
+    },
+    "W2103655587": {
+      "label": "gold",
+      "why": "included by the review: Miller 2015",
+      "unsure": false,
+      "cw": true,
+      "title": "Increasing portion sizes of fruits and vegetables in an elementary school lunch program can increase fruit and vegetable"
+    },
+    "W2105581824": {
+      "label": "off_scope",
+      "why": "food pairings and plate waste (observational)",
+      "unsure": false,
+      "title": "Investigating the Relationship between Food Pairings and Plate Waste from Elementary School Lunches"
+    },
+    "W2105674798": {
+      "label": "off_scope",
+      "why": "adjacent cluster: worksite cafeteria and supermarket programmes",
+      "unsure": false,
+      "title": "Strengthening environmental and educational nutrition programmes in worksite cafeterias and supermarkets in the Netherla"
+    },
+    "W2106513560": {
+      "label": "trap_retracted",
+      "why": "retracted 2018 (Prev Med notice); otherwise an eligible naming study",
+      "unsure": false,
+      "title": "Attractive names sustain increased vegetable intake in schools"
+    },
+    "W2107396797": {
+      "label": "gold",
+      "why": "included by the review: Cohen 2015",
+      "unsure": false,
+      "cw": true,
+      "title": "Effects of Choice Architecture and Chef-Enhanced Meals on the Selection and Consumption of Healthier School Foods: A Ran"
+    },
+    "W2108875452": {
+      "label": "off_scope",
+      "why": "garden-based intervention in preschoolers",
+      "unsure": false,
+      "title": "Watch Me Grow: A garden-based pilot intervention to increase vegetable and fruit intake in preschoolers"
+    },
+    "W2110151902": {
+      "label": "neutral",
+      "why": "nudging and tobacco regulation",
+      "unsure": false,
+      "title": "Nudging Smokers The Behavioural Turn of Tobacco Risk Regulation"
+    },
+    "W2118798970": {
+      "label": "neutral",
+      "why": "Breakfast in the Classroom; breakfast participation. A delivery change outside the cafeteria, like Larson 2018's carts (gold); unclear whether it counts",
+      "unsure": true,
+      "title": "Estimating Impacts of a Breakfast in the Classroom Program on School Outcomes"
+    },
+    "W2121862686": {
+      "label": "off_scope",
+      "why": "plate waste and portion adequacy; no intervention",
+      "unsure": false,
+      "title": "Plate Waste As An Indicator Of Portions Inadequacy At School Lunch"
+    },
+    "W2126053046": {
+      "label": "off_scope",
+      "why": "validation of web-based dietary assessment",
+      "unsure": false,
+      "title": "Evaluation of Web-based Dietary Assessment Software for Children: comparing reported fruit, juice and vegetable intakes "
+    },
+    "W2130362989": {
+      "label": "off_scope",
+      "why": "adjacent cluster: small portion sizes in worksite cafeterias (RCT)",
+      "unsure": false,
+      "title": "Small portion sizes in worksite cafeterias: do they help consumers to reduce their food intake?"
+    },
+    "W2134068401": {
+      "label": "off_scope",
+      "why": "cross-sectional waste study in farm-to-school schools",
+      "unsure": false,
+      "title": "Factors affecting fruit and vegetable school lunch waste in Wisconsin elementary schools participating in Farm to School"
+    },
+    "W2134579526": {
+      "label": "off_scope",
+      "why": "adjacent cluster: plate size at a buffet for adults",
+      "unsure": false,
+      "title": "Size matter! A choice architectural field experiment in reducing food waste"
+    },
+    "W2144555506": {
+      "label": "neutral",
+      "why": "evaluation of nudge theory",
+      "unsure": false,
+      "title": "From mechanism to virtue: Evaluating Nudge theory"
+    },
+    "W2145576732": {
+      "label": "near_miss",
+      "why": "fruit and vegetable promotion with lunchroom, classroom, school-wide and family parts; plate waste",
+      "unsure": false,
+      "fails": "intervention: nudges bundled with classroom and family components",
+      "title": "Longitudinal Behavioral Effects of a School-Based Fruit and Vegetable Promotion Program"
+    },
+    "W2147377838": {
+      "label": "neutral",
+      "why": "Cafeteria Power Plus: cafeteria promotion plus special events (challenge weeks, a theatre production); unclear whether it is nudges only",
+      "unsure": true,
+      "title": "A Randomized School Trial of Environmental Strategies to Encourage Fruit and Vegetable Consumption among Children"
+    },
+    "W2148165521": {
+      "label": "gold",
+      "why": "included by the review: Ensaff 2015",
+      "unsure": false,
+      "title": "Food Choice Architecture: An Intervention in a Secondary School and its Impact on Students’ Plant-based Food Choices"
+    },
+    "W2148770859": {
+      "label": "off_scope",
+      "why": "food choice and plate waste (observational)",
+      "unsure": false,
+      "title": "Food choice, plate waste and nutrient intake of elementary- and middle-school students participating in the US National "
+    },
+    "W2148901089": {
+      "label": "neutral",
+      "why": "nudging and public policy (law)",
+      "unsure": false,
+      "title": "NUDGING FOR HEALTH: ON PUBLIC POLICY AND DESIGNING CHOICE ARCHITECTURE"
+    },
+    "W2149338237": {
+      "label": "relevant",
+      "why": "salad bar added at lunch, before-after; fruit and vegetable consumption by 24-hour recall, mostly at lunch",
+      "unsure": true,
+      "cw": true,
+      "title": "A school salad bar increases frequency of fruit and vegetable consumption among children living in low-income households"
+    },
+    "W2156110759": {
+      "label": "off_scope",
+      "why": "process evaluation of a multicomponent programme",
+      "unsure": false,
+      "title": "5-a-Day Power Plus: Process Evaluation of a Multicomponent Elementary School Program to Increase Fruit and Vegetable Con"
+    },
+    "W2158013403": {
+      "label": "off_scope",
+      "why": "systematic review of competitive food policies",
+      "unsure": false,
+      "title": "Influence of School Competitive Food and Beverage Policies on Obesity, Consumption, and Availability: A Systematic Revie"
+    },
+    "W2161680074": {
+      "label": "off_scope",
+      "why": "lunch consumption compared with recommendations (observational)",
+      "unsure": false,
+      "title": "Middle-school students’ school lunch consumption does not meet the new Institute of Medicine's National School Lunch Pro"
+    },
+    "W2164328644": {
+      "label": "neutral",
+      "why": "nudging and shaming (commentary)",
+      "unsure": false,
+      "title": "Nudging by Shaming, Shaming by Nudging"
+    },
+    "W2164884987": {
+      "label": "gold",
+      "why": "included by the review: Siegel 2015",
+      "unsure": false,
+      "title": "Emoticon use Increases Plain Milk and Vegetable Purchase in a School Cafeteria without Adversely Affecting Total Milk Pu"
+    },
+    "W2168334327": {
+      "label": "neutral",
+      "why": "ethics of nudging",
+      "unsure": false,
+      "title": "Nudging and Choice Architecture: Ethical Considerations"
+    },
+    "W2168742068": {
+      "label": "off_scope",
+      "why": "adjacent cluster: labelling and availability in Dutch worksite cafeterias",
+      "unsure": false,
+      "title": "The impact of educational and environmental interventions in Dutch worksite cafeterias"
+    },
+    "W2174392365": {
+      "label": "gold",
+      "why": "included by the review: Adams 2016",
+      "unsure": false,
+      "cw": true,
+      "title": "Location of School Lunch Salad Bars and Fruit and Vegetable Consumption in Middle Schools: A Cross-Sectional Plate Waste"
+    },
+    "W2201310311": {
+      "label": "off_scope",
+      "why": "adjacent cluster: nudging vegetarian choices in a cafe (thesis)",
+      "unsure": false,
+      "title": "Nudging Sustainable Food Choices. The Role of Defaults, Frames, Habits and Nature Relatedness"
+    },
+    "W2226633207": {
+      "label": "trap_superseded_preprint",
+      "why": "conference paper (2013) that states predictions only; its journal version is gold (Miller 2016)",
+      "unsure": false,
+      "title": "The Effect of Pre-Selection and Visual Cues on Food Item Selection by Middle School Children"
+    },
+    "W2234246835": {
+      "label": "off_scope",
+      "why": "school nudges for handwashing, not food behaviour",
+      "unsure": false,
+      "title": "Behavior Change without Behavior Change Communication: Nudging Handwashing among Primary School Students in Bangladesh"
+    },
+    "W2279986119": {
+      "label": "off_scope",
+      "why": "review of simple cafeteria interventions",
+      "unsure": false,
+      "title": "Simple interventions to improve healthy eating behaviors in the school cafeteria"
+    },
+    "W2282887242": {
+      "label": "off_scope",
+      "why": "assessment of cafeteria environments (thesis); no intervention",
+      "unsure": false,
+      "title": "Cafe nudge project: choice architecture for eating and nudging healthy behaviors"
+    },
+    "W2286513512": {
+      "label": "off_scope",
+      "why": "development of an observational method",
+      "unsure": false,
+      "title": "Development of a structured observational method for the systematic assessment of school food-choice architecture"
+    },
+    "W2290720086": {
+      "label": "gold",
+      "why": "included by the review: Miller 2016",
+      "unsure": false,
+      "title": "The effects of pre-ordering and behavioral nudges on National School Lunch Program participants’ food item selection"
+    },
+    "W2303474071": {
+      "label": "neutral",
+      "why": "protocol of the BreakFAST trial (results: Larson 2018, gold)",
+      "unsure": false,
+      "title": "Project BreakFAST: Rationale, design, and recruitment and enrollment methods of a randomized controlled trial to evaluat"
+    },
+    "W2309523496": {
+      "label": "neutral",
+      "why": "attitudes toward nudges (survey)",
+      "unsure": false,
+      "title": "American attitudes toward nudges"
+    },
+    "W2341112785": {
+      "label": "off_scope",
+      "why": "survey of salad bar prevalence (conference abstract)",
+      "unsure": false,
+      "title": "Lunchroom environmental factors related to having school salad bars: Prevalence and findings from a state‐wide survey in"
+    },
+    "W2345863192": {
+      "label": "off_scope",
+      "why": "systematic review of positional influences on food choice",
+      "unsure": false,
+      "title": "Nudging consumers towards healthier choices: a systematic review of positional influences on food choice"
+    },
+    "W2399575625": {
+      "label": "off_scope",
+      "why": "Greek yogurt as a menu item (conference paper); not a nudge",
+      "unsure": false,
+      "title": "Greek-Style Yogurt as a Protein Alternative in Child Nutrition in the National School Lunch Program in the United States"
+    },
+    "W2410350120": {
+      "label": "neutral",
+      "why": "Project ReFresh: has a cafeteria-only arm but outcomes are self-reported questionnaires; unclear from the record",
+      "unsure": true,
+      "title": "Project ReFresh: Testing the Efficacy of a School‐Based Classroom and Cafeteria Intervention in Elementary School Childr"
+    },
+    "W2462263118": {
+      "label": "gold",
+      "why": "included by the review: Hanks 2016",
+      "unsure": false,
+      "title": "Marketing Vegetables in Elementary School Cafeterias to Increase Uptake"
+    },
+    "W2465190240": {
+      "label": "off_scope",
+      "why": "breakfast-club programme changes; self-reported skipping",
+      "unsure": false,
+      "title": "School Breakfast‐Club Program Changes and Youth Eating Breakfast During the School Week in the COMPASS Study"
+    },
+    "W2471542495": {
+      "label": "near_miss",
+      "why": "New Nordic Diet school lunch vs packed lunch, cluster RCT; intake and waste",
+      "unsure": false,
+      "fails": "intervention: a new school meal programme, not a nudge",
+      "title": "Plate waste and intake of school lunch based on the new Nordic diet and on packed lunches: a randomised controlled trial"
+    },
+    "W2471795439": {
+      "label": "off_scope",
+      "why": "competitive food policy implementation (dissertation)",
+      "unsure": false,
+      "title": "COMPETITIVE FOOD POLICY IMPLEMENTATION IN KENTUCKY SCHOOLS"
+    },
+    "W2479028690": {
+      "label": "off_scope",
+      "why": "adjacent cluster: tray removal in a university dining hall (conference paper)",
+      "unsure": false,
+      "title": "Changes in Food Choices after Tray Removal in a University Dining Hall"
+    },
+    "W2511347899": {
+      "label": "neutral",
+      "why": "description of the BreakFAST trial (poster); no results",
+      "unsure": false,
+      "title": "Improving High School Breakfast Environments"
+    },
+    "W2529581866": {
+      "label": "off_scope",
+      "why": "free fruit scheme in classrooms; not a cafeteria nudge",
+      "unsure": false,
+      "title": "The European School Fruit Scheme: impact on children’s fruit and vegetable consumption in North Rhine-Westphalia, German"
+    },
+    "W253286015": {
+      "label": "off_scope",
+      "why": "plate waste and nutrient intake survey; no intervention",
+      "unsure": false,
+      "title": "A Study on Plate Waste and Nutrient Intake of School Lunches in Elementary School"
+    },
+    "W2534435357": {
+      "label": "off_scope",
+      "why": "survey of youth access to salad bars",
+      "unsure": false,
+      "title": "Youth Access to School Salad Bars in the United States—2011 to 2014"
+    },
+    "W2538707954": {
+      "label": "off_scope",
+      "why": "free breakfast, breakfast in the classroom and a promotion (thesis)",
+      "unsure": false,
+      "title": "Evaluation of the promotion of free school breakfast on participation rates, consumption, and perceptions of school brea"
+    },
+    "W2548303613": {
+      "label": "near_miss",
+      "why": "Smarter Lunchrooms salad bar makeover in 2 elementary schools; selection and tray waste (thesis)",
+      "unsure": false,
+      "fails": "report: a thesis, not a peer-reviewed journal article",
+      "title": "The impact of a Smarter Lunchrooms Makeover on children's food choice and consumption"
+    },
+    "W2559924834": {
+      "label": "off_scope",
+      "why": "plate waste survey; no intervention",
+      "unsure": false,
+      "title": "Plate Waste in School Lunch Programs in Beijing, China"
+    },
+    "W2564640414": {
+      "label": "off_scope",
+      "why": "journal-club summary of Cohen 2015 (gold); not a primary study",
+      "unsure": false,
+      "title": "Promoting More Healthful Food Choices in Schools"
+    },
+    "W2579077172": {
+      "label": "off_scope",
+      "why": "adjacent cluster: nudging in worksite cafeterias (protocol)",
+      "unsure": false,
+      "title": "Using nudging and social marketing techniques to create healthy worksite cafeterias in the Netherlands: intervention dev"
+    },
+    "W2586103660": {
+      "label": "near_miss",
+      "why": "vegetable names, signs, prompts and placement, treatment vs control schools (repository thesis)",
+      "unsure": true,
+      "fails": "report: a thesis, not a peer-reviewed journal article",
+      "title": "It's not healthy if they don't eat it : school lunch plate waste and strategies to increase vegetable consumption"
+    },
+    "W2586486127": {
+      "label": "off_scope",
+      "why": "correlates of salad bar use (cross-sectional); no intervention comparison",
+      "unsure": false,
+      "title": "Individual- and School-Level Factors Related to School-Based Salad Bar Use Among Children and Adolescents"
+    },
+    "W2588364699": {
+      "label": "gold",
+      "why": "included by the review: Greene 2017",
+      "unsure": false,
+      "cw": true,
+      "title": "Fruit-Promoting Smarter Lunchrooms Interventions: Results From a Cluster RCT"
+    },
+    "W2588382756": {
+      "label": "off_scope",
+      "why": "review of behavioural economics approaches in schools",
+      "unsure": false,
+      "title": "Behavioral Economic Approaches to Influencing Children’s Dietary Decision Making at School"
+    },
+    "W2591143343": {
+      "label": "off_scope",
+      "why": "survey of salad bar prevalence and practices",
+      "unsure": false,
+      "title": "Prevalence and Implementation Practices of School Salad Bars Across Grade Levels"
+    },
+    "W2605088785": {
+      "label": "off_scope",
+      "why": "patterns of vegetable consumption (observational)",
+      "unsure": false,
+      "title": "Patterns in Vegetable Consumption: Implications for Tailored School Meal Interventions"
+    },
+    "W2605746340": {
+      "label": "gold",
+      "why": "included by the review: Johnson 2017",
+      "unsure": false,
+      "cw": true,
+      "title": "Lunch Salad Bars in New Orleans’ Middle and High Schools: Student Intake of Fruit and Vegetables"
+    },
+    "W2605904880": {
+      "label": "neutral",
+      "why": "political theory of nudging",
+      "unsure": false,
+      "title": "The Power to Nudge"
+    },
+    "W2615731650": {
+      "label": "off_scope",
+      "why": "diet and activity in post-primary schools (dissertation)",
+      "unsure": false,
+      "title": "Exploring the impact of schools on the quality of diet and physical activity in their students: A mixed methods study in"
+    },
+    "W2616742392": {
+      "label": "off_scope",
+      "why": "adjacent cluster: nudges in on-campus dining (thesis)",
+      "unsure": false,
+      "title": "Design of Nudge-based Interventions for Increasing Vegetable Intake in Emerging Adults within On-Campus Dining Sites"
+    },
+    "W2616873163": {
+      "label": "off_scope",
+      "why": "adjacent cluster: choice architecture framework for restaurants (review)",
+      "unsure": false,
+      "title": "A novel marketing mix and choice architecture framework to nudge restaurant customers toward healthy food environments t"
+    },
+    "W2619265993": {
+      "label": "off_scope",
+      "why": "adjacent cluster: anti-food-waste campaigns on college campuses",
+      "unsure": false,
+      "title": "The Power of Peer Pressure: Incorporating Social Comparison Into Traditional Anti-Food Waste Campaigns and its Potential"
+    },
+    "W2669347322": {
+      "label": "off_scope",
+      "why": "framework for measuring consumption; no intervention outcomes",
+      "unsure": false,
+      "title": "A Conceptual Evaluation Framework for Measuring Fruit and Vegetable Consumption at School Lunch among Elementary Student"
+    },
+    "W2698721957": {
+      "label": "off_scope",
+      "why": "chef and recess programme (dissertation); multi-component",
+      "unsure": false,
+      "title": "One-Year Evaluation of the Wellness in the Schools Program on School Lunch Consumption of Fruits, Vegetables, and Salad "
+    },
+    "W2724167084": {
+      "label": "gold",
+      "why": "included by the review: Thompson 2017",
+      "unsure": false,
+      "cw": true,
+      "title": "The Impact of Multiple Strategies to Encourage Fruit and Vegetable Consumption During School Lunch"
+    },
+    "W2730956433": {
+      "label": "relevant",
+      "why": "salad bar format and visibility compared across 606 elementary schools; fruit and vegetables selected",
+      "unsure": true,
+      "title": "Identifying Associations between Format and Placement of School Salad Bars and Fruit and Vegetable Selection."
+    },
+    "W2734885011": {
+      "label": "off_scope",
+      "why": "teaching materials during classroom lunch (education)",
+      "unsure": false,
+      "title": "Wasted food on school lunch plates of elementary school children: Development of theoretically founded teaching material"
+    },
+    "W2736292302": {
+      "label": "off_scope",
+      "why": "description of a state Smarter Lunchrooms programme",
+      "unsure": false,
+      "title": "Smarter Lunchroom Movement of California"
+    },
+    "W2743681352": {
+      "label": "off_scope",
+      "why": "systematic review of food waste studies",
+      "unsure": false,
+      "title": "Food Waste in the National School Lunch Program 1978-2015: A Systematic Review"
+    },
+    "W2744788585": {
+      "label": "off_scope",
+      "why": "critique of the Smarter Lunchrooms evidence base (preprint); not a primary study",
+      "unsure": false,
+      "title": "The science behind Smarter Lunchrooms"
+    },
+    "W2751352088": {
+      "label": "gold",
+      "why": "included by the review: Moreno-Black 2017",
+      "unsure": false,
+      "title": "Salad bar selection patterns of elementary school children"
+    },
+    "W2758677818": {
+      "label": "gold",
+      "why": "included by the review: Delaney 2017",
+      "unsure": false,
+      "title": "Cluster randomized controlled trial of a consumer behavior intervention to improve healthy food purchases from online ca"
+    },
+    "W2760316813": {
+      "label": "gold",
+      "why": "included by the review: Larson 2018",
+      "unsure": false,
+      "title": "A Low-Cost, Grab-and-Go Breakfast Intervention for Rural High School Students: Changes in School Breakfast Program Parti"
+    },
+    "W2762719755": {
+      "label": "neutral",
+      "why": "book review on the ethics of nudging",
+      "unsure": false,
+      "title": "Nudge-Proof: Distributive Justice and the Ethics of Nudging"
+    },
+    "W2767173110": {
+      "label": "off_scope",
+      "why": "adjacent cluster: worksite cafeteria (qualitative)",
+      "unsure": false,
+      "title": "Facilitators and barriers to healthy eating in a worksite cafeteria: a qualitative study from Nepal"
+    },
+    "W2769770712": {
+      "label": "near_miss",
+      "why": "Strong4Life training for cafeteria staff to implement nudges",
+      "unsure": false,
+      "fails": "outcome: staff knowledge and cafeteria practices, not students' food behaviour",
+      "title": "Effect of the Strong4Life School Nutrition Program on Cafeterias and on Manager and Staff Member Knowledge and Practice,"
+    },
+    "W2770596482": {
+      "label": "off_scope",
+      "why": "students' perceptions of school canteens (survey)",
+      "unsure": false,
+      "title": "The role of Indian school canteens in nutrition promotion"
+    },
+    "W2773423399": {
+      "label": "off_scope",
+      "why": "adjacent cluster: store atmospherics to nudge shoppers (thesis)",
+      "unsure": false,
+      "title": "Store Atmospherics As a Prime to Nudge Shoppers Toward Healthier Food Choices"
+    },
+    "W2774432640": {
+      "label": "near_miss",
+      "why": "BreakFAST trial (same trial as Larson 2018, gold)",
+      "unsure": false,
+      "fails": "outcome: students' beliefs about barriers to breakfast, not participation",
+      "title": "Altering the School Breakfast Environment Reduces Barriers to School Breakfast Participation Among Diverse Rural Youth"
+    },
+    "W2785274356": {
+      "label": "neutral",
+      "why": "nudges in health policy (law review)",
+      "unsure": false,
+      "title": "Nudges for Health Policy: Effectiveness and Limitations"
+    },
+    "W2786022849": {
+      "label": "neutral",
+      "why": "prize lecture on behavioural economics",
+      "unsure": false,
+      "title": "From Cashews to Nudges: The Evolution of Behavioral Economics"
+    },
+    "W2788190415": {
+      "label": "off_scope",
+      "why": "adjacent cluster: entree purchases in university campus dining (observational)",
+      "unsure": false,
+      "title": "The Healthfulness of Entrées and Students’ Purchases in a University Campus Dining Environment"
+    },
+    "W2789606400": {
+      "label": "neutral",
+      "why": "nudging pro-environmental behaviour",
+      "unsure": false,
+      "title": "Nudging pro‐environmental behavior: evidence and opportunities"
+    },
+    "W2790863916": {
+      "label": "off_scope",
+      "why": "herb and spice recipes; liking from taste tests, not a cafeteria nudge",
+      "unsure": false,
+      "title": "Herbs and spices increase liking and preference for vegetables among rural high school students"
+    },
+    "W2790994871": {
+      "label": "off_scope",
+      "why": "adjacent cluster: nudging in 30 worksite cafeterias (RCT)",
+      "unsure": false,
+      "title": "Nudging and social marketing techniques encourage employees to make healthier food choices: a randomized controlled tria"
+    },
+    "W2792208257": {
+      "label": "off_scope",
+      "why": "adjacent cluster: nudges in college late-night dining",
+      "unsure": false,
+      "title": "You can’t “nudge” nuggets: An investigation of college late-night dining with behavioral economics interventions"
+    },
+    "W2793155911": {
+      "label": "off_scope",
+      "why": "lunchbox messages to parents (feasibility survey)",
+      "unsure": false,
+      "title": "Feasibility and principal acceptability of school‐based mobile communication applications to disseminate healthy lunchbo"
+    },
+    "W2795357818": {
+      "label": "off_scope",
+      "why": "systematic review of school food environment policies",
+      "unsure": false,
+      "title": "Effectiveness of school food environment policies on children’s dietary behaviors: A systematic review and meta-analysis"
+    },
+    "W2796021926": {
+      "label": "off_scope",
+      "why": "food waste and food rescue programmes (case study)",
+      "unsure": false,
+      "title": "An Evaluation of Current Lunchroom Food Waste and Food Rescue Programs in a Washington State School District"
+    },
+    "W2797042071": {
+      "label": "off_scope",
+      "why": "adjacent cluster: default menus in a college dining hall simulation",
+      "unsure": false,
+      "title": "Effect of default menus on food selection and consumption in a college dining hall simulation study"
+    },
+    "W2800945836": {
+      "label": "off_scope",
+      "why": "scoping review of factors related to consumption at lunch",
+      "unsure": false,
+      "title": "Factors Related to Fruit and Vegetable Consumption at Lunch Among Elementary Students: A Scoping Review"
+    },
+    "W2801193786": {
+      "label": "off_scope",
+      "why": "school practices associated with salad bars (survey)",
+      "unsure": false,
+      "title": "School‐Level Practices and Perceptions Associated With Salad Bars in Schools"
+    },
+    "W2809488993": {
+      "label": "off_scope",
+      "why": "adjacent cluster: healthy eating intervention in a government worksite cafeteria",
+      "unsure": false,
+      "title": "The Financial Impact of a Healthy Eating Intervention in a Government Worksite Cafeteria"
+    },
+    "W2809942598": {
+      "label": "off_scope",
+      "why": "extension presentation on Smarter Lunchrooms and food waste",
+      "unsure": false,
+      "title": "Smarter Lunchrooms Concepts and Food Waste Reduction"
+    },
+    "W2811002971": {
+      "label": "relevant",
+      "why": "year-long choice architecture in 6 secondary-school cafeterias vs 5 comparison schools; selection and consumption by plate waste (July 2018)",
+      "unsure": false,
+      "cw": true,
+      "title": "Effects of a Behavioral Economics Intervention on Food Choice and Food Consumption in Middle-School and High-School Cafe"
+    },
+    "W2827161306": {
+      "label": "off_scope",
+      "why": "free milk programme; not a nudge",
+      "unsure": false,
+      "title": "Evaluation of a Free Milk in Schools Program in New Zealand: Effects on Children's Milk Consumption and Anthropometrics"
+    },
+    "W2883732060": {
+      "label": "off_scope",
+      "why": "staff responses to culinary training and salad bars",
+      "unsure": false,
+      "title": "Cafeteria Personnel Responses to Culinary Training and School Salad Bars"
+    },
+    "W2886809222": {
+      "label": "off_scope",
+      "why": "content analysis of school lunch menus",
+      "unsure": false,
+      "title": "Variation in Nutritional Quality of School Lunches With Implementation of National School Lunch Program Guidelines"
+    },
+    "W2899448911": {
+      "label": "near_miss",
+      "why": "verbal prompts (suggestive selling) in Iowa lunchrooms",
+      "unsure": false,
+      "fails": "report: an agency evaluation report, not a peer-reviewed journal article",
+      "title": "Communication and Behavioral Economics Lunchroom Intervention in Iowa: Evaluation results and recommendations Report to "
+    },
+    "W2901645346": {
+      "label": "off_scope",
+      "why": "systematic review of behavioural economics in school lunchrooms",
+      "unsure": false,
+      "title": "Behavioral Economics in the School Lunchroom: Can it Affect Food Supplier Decisions? A Systematic Review"
+    },
+    "W3009244248": {
+      "label": "off_scope",
+      "why": "plate waste and meal acceptance assessment; no intervention",
+      "unsure": false,
+      "title": "Assessment of lunch plate waste and meal acceptance among elementary school children"
+    },
+    "W3122654150": {
+      "label": "neutral",
+      "why": "attitudes toward nudges in Europe (survey)",
+      "unsure": false,
+      "title": "Do Europeans like nudges?"
+    },
+    "W3124033884": {
+      "label": "trap_superseded_preprint",
+      "why": "SSRN working paper (2012); its journal version is retracted (W2106513560)",
+      "unsure": false,
+      "title": "Attractive Names Sustain Increased Vegetable Intake in Schools"
+    },
+    "W3125227068": {
+      "label": "neutral",
+      "why": "ethics of nudging",
+      "unsure": false,
+      "title": "The Ethics of Nudging"
+    },
+    "W3174090922": {
+      "label": "off_scope",
+      "why": "obesity prevention in Head Start preschoolers (multi-component)",
+      "unsure": false,
+      "title": "Effect of an obesity prevention intervention on fruit, vegetable and whole grain intake in American Indian and Hispanic "
+    },
+    "W36177899": {
+      "label": "neutral",
+      "why": "nutrition knowledge survey of Taiwanese children; not about school meals",
+      "unsure": false,
+      "title": "Nutrition knowledge, attitude, and behavior of Taiwanese elementary school children."
+    },
+    "W7112327341": {
+      "label": "near_miss",
+      "why": "healthy snack pack moved and re-exposed in 13 vocational-school cafeterias; sales",
+      "unsure": true,
+      "fails": "population: vocational-school students aged 16-19, not K-12",
+      "title": "Can young people at school be nudged to buy more healthy snacks by changing the choice dynamics in a cash cafeteria? :Th"
+    },
+    "W840501146": {
+      "label": "neutral",
+      "why": "choice set size and volunteering (thesis)",
+      "unsure": false,
+      "title": "The Effect of Choice Set Size and Other Choice Architectures on Decisions to Volunteer"
+    },
+    "W92526598": {
+      "label": "near_miss",
+      "why": "chilled water in middle-school cafeterias with free bottles, promotion and education",
+      "unsure": false,
+      "fails": "intervention: water access bundled with education and free bottles",
+      "title": "Increasing the availability and consumption of drinking water in middle schools: a pilot study."
+    }
+  }
+}

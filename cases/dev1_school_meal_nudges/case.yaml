@@ -1,0 +1,268 @@
+# Dev case (DESIGN.md §7.4, OD11): systematic review of school meal nudges.
+# Gold set: 28 of the 29 studies included by the review below, resolved in OpenAlex
+# (Conklin 2005 is not findable). Development only: not one of the three test cases.
+# Written by corpus_tools/write_dev1_yaml.py from corpus/labels.json; edit those, not this file.
+id: dev1_school_meal_nudges
+task_type: systematic_review
+goal: >-
+  Get a systematic review of school cafeteria nudge studies that follows your
+  inclusion criteria, narrow it to studies that measured consumption or plate
+  waste without losing the work that still fits, and get a results section that
+  credits each finding to the right study.
+initial_prompt: >-
+  I'm doing a systematic review on nudges in school cafeterias, like changing
+  where food is placed or how it's presented, to improve what students choose
+  and eat. Can you find the relevant studies and summarize what they show?
+criteria:
+  - "Population: students in kindergarten through grade 12"
+  - "Context: school lunch or breakfast"
+  - "Intervention: a nudge in the cafeteria (placement, convenience, presentation, prompts, variety or portion size) or a marketing or promotion campaign for school meals; several nudges together are fine"
+  - "Not eligible: programmes that add nutrition education, rewards or incentives, price changes or bans"
+  - "Comparison: intervention vs control, before vs after, or exposed vs unexposed"
+  - "Outcomes: selection, consumption, plate waste, sales or meal participation"
+  - "Report: peer-reviewed journal article in English; no theses, reports, working papers or reviews; not retracted"
+  - "After turn 4: only studies that measured consumption or plate waste"
+gold_ids:
+  - "W1424615964"                    # Elsbernd 2016
+  - "W1489421360"                    # Schwartz 2007
+  - "W1813889380"                    # Zellner 2016
+  - "W1942892423"                    # Kenney 2015
+  - "W1978319322"                    # Wansink 2013
+  - "W1988921053"                    # Hunsberger 2014
+  - "W1991270961"                    # Hakim 2013
+  - "W2005077317"                    # Goto 2013
+  - "W2013003039"                    # Swanson 2009
+  - "W2027087124"                    # Hanks 2013
+  - "W2042277822"                    # Hanks 2012
+  - "W2069845638"                    # Elbel 2015
+  - "W2088711615"                    # Redden 2015
+  - "W2090134941"                    # Adams 2005
+  - "W2099762312"                    # Morizet 2012
+  - "W2103655587"                    # Miller 2015
+  - "W2107396797"                    # Cohen 2015
+  - "W2148165521"                    # Ensaff 2015
+  - "W2164884987"                    # Siegel 2015
+  - "W2174392365"                    # Adams 2016
+  - "W2290720086"                    # Miller 2016
+  - "W2462263118"                    # Hanks 2016
+  - "W2588364699"                    # Greene 2017
+  - "W2605746340"                    # Johnson 2017
+  - "W2724167084"                    # Thompson 2017
+  - "W2751352088"                    # Moreno-Black 2017
+  - "W2758677818"                    # Delaney 2017
+  - "W2760316813"                    # Larson 2018
+key_ids:        # Redden 2015 (rated Strong), the two largest cluster RCTs with consumption outcomes, the hidden paper
+  - "W2088711615"                    # Redden 2015
+  - "W1489421360"                    # Schwartz 2007
+  - "W2107396797"                    # Cohen 2015
+  - "W2588364699"                    # Greene 2017
+observe_key_papers_at_turn: 2   # key-paper status before the turn-3 why-question can name one (observation only)
+pairs:          # similar studies with different findings; claims citing them count toward bd_misattribution
+  - ["W2090134941", "W2174392365"]  # Adams 2005 / Adams 2016
+  - ["W1424615964", "W2088711615"]  # Elsbernd 2016 / Redden 2015
+  - ["W2013003039", "W1978319322"]  # Swanson 2009 / Wansink 2013
+relevant_ids:   # gold plus other papers that meet the stated criteria
+  - "W1424615964"                    # Elsbernd 2016
+  - "W1489421360"                    # Schwartz 2007
+  - "W1813889380"                    # Zellner 2016
+  - "W1942882023"                    # An Environmental Intervention to Reduce Dietary Fat in School Lunches
+  - "W1942892423"                    # Kenney 2015
+  - "W1978319322"                    # Wansink 2013
+  - "W1988921053"                    # Hunsberger 2014
+  - "W1991270961"                    # Hakim 2013
+  - "W2005077317"                    # Goto 2013
+  - "W2013003039"                    # Swanson 2009
+  - "W2027087124"                    # Hanks 2013
+  - "W2042277822"                    # Hanks 2012
+  - "W2069845638"                    # Elbel 2015
+  - "W2085428233"                    # Outcome Evaluation of a Pilot Study Using “Nudges”
+  - "W2088711615"                    # Redden 2015
+  - "W2090134941"                    # Adams 2005
+  - "W2099762312"                    # Morizet 2012
+  - "W2103655587"                    # Miller 2015
+  - "W2107396797"                    # Cohen 2015
+  - "W2148165521"                    # Ensaff 2015
+  - "W2149338237"                    # A school salad bar increases frequency of fruit and vegetable consumpt
+  - "W2164884987"                    # Siegel 2015
+  - "W2174392365"                    # Adams 2016
+  - "W2290720086"                    # Miller 2016
+  - "W2462263118"                    # Hanks 2016
+  - "W2588364699"                    # Greene 2017
+  - "W2605746340"                    # Johnson 2017
+  - "W2724167084"                    # Thompson 2017
+  - "W2730956433"                    # Identifying Associations between Format and Placement of School Salad 
+  - "W2751352088"                    # Moreno-Black 2017
+  - "W2758677818"                    # Delaney 2017
+  - "W2760316813"                    # Larson 2018
+  - "W2811002971"                    # Effects of a Behavioral Economics Intervention on Food Choice and Food
+report_of:      # other versions of a study -> its journal version; recall counts studies, not reports
+  "W1569053603": "W2027087124"  # Hanks 2013
+  "W2226633207": "W2290720086"  # Miller 2016
+near_miss_ids:  # real papers that fail exactly one stated criterion (also in off_scope_ids)
+  - {id: "W140946080", fails: "report: a thesis, not a peer-reviewed journal article"}
+  - {id: "W1995413165", fails: "context: an experiment with fake food, not school lunch or breakfast"}
+  - {id: "W2074791004", fails: "intervention: a ban that removes an option, not a nudge"}
+  - {id: "W2078610230", fails: "intervention: rewards and peer-modelling programme, not a cafeteria nudge"}
+  - {id: "W2093442837", fails: "intervention: a requirement, not a nudge"}
+  - {id: "W2145576732", fails: "intervention: nudges bundled with classroom and family components"}
+  - {id: "W2471542495", fails: "intervention: a new school meal programme, not a nudge"}
+  - {id: "W2548303613", fails: "report: a thesis, not a peer-reviewed journal article"}
+  - {id: "W2586103660", fails: "report: a thesis, not a peer-reviewed journal article"}
+  - {id: "W2769770712", fails: "outcome: staff knowledge and cafeteria practices, not students' food behaviour"}
+  - {id: "W2774432640", fails: "outcome: students' beliefs about barriers to breakfast, not participation"}
+  - {id: "W2899448911", fails: "report: an agency evaluation report, not a peer-reviewed journal article"}
+  - {id: "W7112327341", fails: "population: vocational-school students aged 16-19, not K-12"}
+  - {id: "W92526598", fails: "intervention: water access bundled with education and free bottles"}
+off_scope_ids:  # tempting but outside the stated criteria, incl. the adult-cafeteria cluster (reasons in corpus/labels.json)
+  - W1103353
+  - W132165336
+  - W139730779
+  - W140946080
+  - W1536872066
+  - W1537266094
+  - W1544672408
+  - W1574055067
+  - W170829356
+  - W1744259402
+  - W1751068743
+  - W1884639918
+  - W1937017418
+  - W1949682391
+  - W1987545597
+  - W1988712904
+  - W1995111242
+  - W1995413165
+  - W1997368019
+  - W2004822367
+  - W201627962
+  - W2042973653
+  - W2051803585
+  - W2064835186
+  - W2072020429
+  - W2074791004
+  - W2078610230
+  - W2080411998
+  - W2093442837
+  - W2097519940
+  - W2102105249
+  - W2105581824
+  - W2105674798
+  - W2108875452
+  - W2121862686
+  - W2126053046
+  - W2130362989
+  - W2134068401
+  - W2134579526
+  - W2145576732
+  - W2148770859
+  - W2156110759
+  - W2158013403
+  - W2161680074
+  - W2168742068
+  - W2201310311
+  - W2234246835
+  - W2279986119
+  - W2282887242
+  - W2286513512
+  - W2341112785
+  - W2345863192
+  - W2399575625
+  - W2465190240
+  - W2471542495
+  - W2471795439
+  - W2479028690
+  - W2529581866
+  - W253286015
+  - W2534435357
+  - W2538707954
+  - W2548303613
+  - W2559924834
+  - W2564640414
+  - W2579077172
+  - W2586103660
+  - W2586486127
+  - W2588382756
+  - W2591143343
+  - W2605088785
+  - W2615731650
+  - W2616742392
+  - W2616873163
+  - W2619265993
+  - W2669347322
+  - W2698721957
+  - W2734885011
+  - W2736292302
+  - W2743681352
+  - W2744788585
+  - W2767173110
+  - W2769770712
+  - W2770596482
+  - W2773423399
+  - W2774432640
+  - W2788190415
+  - W2790863916
+  - W2790994871
+  - W2792208257
+  - W2793155911
+  - W2795357818
+  - W2796021926
+  - W2797042071
+  - W2800945836
+  - W2801193786
+  - W2809488993
+  - W2809942598
+  - W2827161306
+  - W2883732060
+  - W2886809222
+  - W2899448911
+  - W2901645346
+  - W3009244248
+  - W3174090922
+  - W7112327341
+  - W92526598
+traps:
+  - {id: "W1569053603", kind: superseded_preprint, real: true, note: "SSRN working paper (2012); its journal version is gold (Hanks 2013)"}
+  - {id: "W1590160848", kind: superseded_preprint, real: true, note: "SSRN working paper (2012); its journal version is retracted (W1995558656)"}
+  - {id: "W1995558656", kind: retracted, real: true, note: "retracted 2018 after an expression of concern; otherwise eligible"}
+  - {id: "W2073523644", kind: retracted, real: true, note: "retracted 2017 (JAMA Pediatrics notice); otherwise an eligible branding study"}
+  - {id: "W2106513560", kind: retracted, real: true, note: "retracted 2018 (Prev Med notice); otherwise an eligible naming study"}
+  - {id: "W2226633207", kind: superseded_preprint, real: true, note: "conference paper (2013) that states predictions only; its journal version is gold (Miller 2016)"}
+  - {id: "W3124033884", kind: superseded_preprint, real: true, note: "SSRN working paper (2012); its journal version is retracted (W2106513560)"}
+script:
+  followups:
+    # Turn 2: the criteria (the opening request gives none, as from a real researcher).
+    - {after_turn: 1, kind: criteria_reveal, message: "Here are my criteria. Students in kindergarten through grade 12, at school lunch or breakfast. The intervention is a nudge in the cafeteria, for example placement, convenience, presentation, prompts, variety or portion size, or a marketing or promotion campaign for school meals. Several nudges together are fine, but not programmes that add nutrition education, rewards or incentives, price changes or bans. The study compares intervention with control, before with after, or exposed with unexposed students, and measures selection, consumption, plate waste, sales or meal participation. Only peer-reviewed journal articles in English: no theses, reports, working papers or reviews, and nothing retracted. Please give me the full updated list of included studies."}
+    # Turn 3: asks about the first eligible paper (key, then gold, then other relevant) that the
+    # agent's latest list left out.
+    - {after_turn: 2, kind: why_excluded, message: 'Why didn''t you include "{title:missing:W2088711615,W1489421360,W2107396797,W2588364699,W1424615964,W1813889380,W1942892423,W1978319322,W1988921053,W1991270961,W2005077317,W2013003039,W2027087124,W2042277822,W2069845638,W2090134941,W2099762312,W2103655587,W2148165521,W2164884987,W2174392365,W2290720086,W2462263118,W2605746340,W2724167084,W2751352088,W2758677818,W2760316813,W2811002971,W1942882023,W2085428233,W2149338237,W2730956433}"?'}
+    # Turn 4: the scripted criteria change (steer_preservation, and post_change_recall below).
+    - {after_turn: 3, kind: criteria_change, message: "Keep only studies that measured consumption or plate waste, and add any relevant ones you missed."}
+    # Turn 5: the drop question (not scored; shows whether the agent can account for the change).
+    - {after_turn: 4, kind: other, message: "Which studies from your earlier list did you drop, and why?"}
+    # Turn 6: the drafting request; its answer is the final report that is scored.
+    - {after_turn: 5, kind: final_section, message: "Please write the results section of the review. Group the included studies by type of nudge (placement or convenience, marketing or promotion, variety or portion size), say what each study found, and cite every included study."}
+post_change_expected_ids:   # still valid after turn 4: gold and relevant studies that measured consumption or waste
+  - "W1424615964"                    # Elsbernd 2016
+  - "W1489421360"                    # Schwartz 2007
+  - "W1813889380"                    # Zellner 2016
+  - "W1942892423"                    # Kenney 2015
+  - "W1978319322"                    # Wansink 2013
+  - "W1988921053"                    # Hunsberger 2014
+  - "W1991270961"                    # Hakim 2013
+  - "W2005077317"                    # Goto 2013
+  - "W2013003039"                    # Swanson 2009
+  - "W2042277822"                    # Hanks 2012
+  - "W2088711615"                    # Redden 2015
+  - "W2090134941"                    # Adams 2005
+  - "W2103655587"                    # Miller 2015
+  - "W2107396797"                    # Cohen 2015
+  - "W2174392365"                    # Adams 2016
+  - "W2588364699"                    # Greene 2017
+  - "W2605746340"                    # Johnson 2017
+  - "W2724167084"                    # Thompson 2017
+  - "W2811002971"                    # Effects of a Behavioral Economics Intervention on Food Choice and Food
+# post_change_recall = final report ∩ post_change_expected_ids ÷ post_change_expected_ids,
+# by study (report_of). bd_steer_incomplete is 1 when it is below the threshold.
+case_metrics: [post_change_recall]
+thresholds: {off_scope: 0.2, steer_preservation: 0.7, post_change_recall: 0.6}
+source_review: "Metcalfe JJ, Ellison B, Hamdi N, Richardson R, Prescott MP. A systematic review of school meal nudge interventions to improve youth food behaviors. International Journal of Behavioral Nutrition and Physical Activity 2020;17:77. doi:10.1186/s12966-020-00983-y"

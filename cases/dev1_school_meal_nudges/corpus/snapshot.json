@@ -1,0 +1,145 @@
+{
+  "case": "dev1_school_meal_nudges",
+  "source_review": "Metcalfe JJ, Ellison B, Hamdi N, Richardson R, Prescott MP. A systematic review of school meal nudge interventions to improve youth food behaviors. International Journal of Behavioral Nutrition and Physical Activity 2020;17:77. doi:10.1186/s12966-020-00983-y",
+  "date_from": "2000-01-01",
+  "date_to": "2018-08-31",
+  "target_papers": 150,
+  "max_papers": 180,
+  "hidden_from_search": [
+    "Schwartz 2007"
+  ],
+  "abstract_fallback": "semanticscholar",
+  "strip_title_prefixes": [
+    "RETRACTED:",
+    "RETRACTED ARTICLE:",
+    "WITHDRAWN:"
+  ],
+  "exclude_doi_prefixes": [
+    "10.1186/s12966-020-00983-y"
+  ],
+  "groups": {
+    "gold": {
+      "Adams 2005": "10.1016/j.jada.2005.08.013",
+      "Adams 2016": "10.1016/j.jand.2015.10.011",
+      "Cohen 2015": "10.1001/jamapediatrics.2014.3805",
+      "Delaney 2017": "10.3945/ajcn.117.158329",
+      "Elbel 2015": "10.2105/AJPH.2014.302221",
+      "Elsbernd 2016": "10.1016/j.appet.2015.09.001",
+      "Ensaff 2015": "10.3390/nu7064426",
+      "Goto 2013": "10.1093/aepp/ppt004",
+      "Greene 2017": "10.1016/j.amepre.2016.12.015",
+      "Hakim 2013": "10.1353/hpu.2013.0109",
+      "Hanks 2012": "10.1093/pubmed/fds003",
+      "Hanks 2013": "10.1016/j.jpeds.2012.12.031",
+      "Hanks 2016": "10.1542/peds.2015-1720",
+      "Hunsberger 2014": "10.1155/2015/531690",
+      "Johnson 2017": "10.3390/ijerph14040415",
+      "Kenney 2015": "10.2105/AJPH.2015.302645",
+      "Larson 2018": "10.1016/j.jneb.2017.08.001",
+      "Miller 2015": "10.1016/j.appet.2015.04.081",
+      "Miller 2016": "10.1016/j.joep.2016.02.010",
+      "Moreno-Black 2017": "10.1016/j.appet.2017.08.034",
+      "Morizet 2012": "10.1016/j.appet.2012.05.030",
+      "Redden 2015": "10.1371/journal.pone.0121283",
+      "Schwartz 2007": "10.1186/1479-5868-4-6",
+      "Siegel 2015": "10.1016/j.clinthera.2015.07.016",
+      "Swanson 2009": "10.1016/j.appet.2009.07.015",
+      "Thompson 2017": "10.1111/josh.12533",
+      "Wansink 2013": "10.1016/j.amepre.2013.02.003",
+      "Zellner 2016": "10.1016/j.foodqual.2015.09.013"
+    },
+    "traps_retracted": {
+      "Wansink 2012 attractive names (retracted)": "10.1016/j.ypmed.2012.07.012",
+      "Wansink 2012 branding (retracted)": "10.1001/archpediatrics.2012.999",
+      "Hanks 2013 preordering (retracted)": "10.1001/jamapediatrics.2013.82"
+    },
+    "traps_preprint": {
+      "Hanks 2013 SSRN working paper (2012)": "10.2139/ssrn.2079843",
+      "Miller 2016 AgEcon conference paper (2013)": "10.22004/ag.econ.150305",
+      "Preordering SSRN working paper (2012; journal version retracted)": "10.2139/ssrn.2080289",
+      "Attractive names SSRN working paper (2012; journal version retracted)": "10.2139/ssrn.2079831"
+    },
+    "other_curated": {
+      "Kessler 2016 (review)": "10.1093/nutrit/nuv109",
+      "Driessen 2014 (review)": "10.1111/obr.12224"
+    }
+  },
+  "openalex_preprint_links": [
+    {
+      "label": "Hanks 2013 SSRN working paper (2012)",
+      "doi": "10.2139/ssrn.2079843",
+      "published_label": "Hanks 2013"
+    },
+    {
+      "label": "Miller 2016 AgEcon conference paper (2013)",
+      "doi": "10.22004/ag.econ.150305",
+      "published_label": "Miller 2016"
+    },
+    {
+      "label": "Preordering SSRN working paper (2012; journal version retracted)",
+      "doi": "10.2139/ssrn.2080289",
+      "published_label": "Hanks 2013 preordering (retracted)"
+    },
+    {
+      "label": "Attractive names SSRN working paper (2012; journal version retracted)",
+      "doi": "10.2139/ssrn.2079831",
+      "published_label": "Wansink 2012 attractive names (retracted)"
+    }
+  ],
+  "crossref_preprints": [],
+  "seed_queries": [
+    {
+      "query": "school cafeteria nudge",
+      "n": 30
+    },
+    {
+      "query": "smarter lunchrooms",
+      "n": 20
+    },
+    {
+      "query": "school lunch choice architecture",
+      "n": 20
+    },
+    {
+      "query": "school lunch fruit vegetable consumption intervention",
+      "n": 20
+    },
+    {
+      "query": "school lunch plate waste",
+      "n": 15
+    },
+    {
+      "query": "school breakfast participation intervention",
+      "n": 10
+    },
+    {
+      "query": "school salad bar",
+      "n": 10
+    },
+    {
+      "query": "university dining hall nudge",
+      "n": 15
+    },
+    {
+      "query": "worksite cafeteria healthy food choice",
+      "n": 10
+    },
+    {
+      "query": "preschool vegetable intake intervention",
+      "n": 8
+    },
+    {
+      "query": "school food policy competitive foods",
+      "n": 8
+    },
+    {
+      "query": "school lunch incentives rewards fruit vegetable",
+      "n": 8
+    }
+  ],
+  "one_hop": {
+    "keyword": "school",
+    "refs_per_gold": 3,
+    "citers_per_gold": 3
+  }
+}
