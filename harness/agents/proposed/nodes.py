@@ -1000,6 +1000,17 @@ class Pipeline:
             lines.append("Not done: " + " ".join(s["notes"]))
         return " ".join(lines)
 
+    def stopped_reply(self, s, gate) -> str:
+        """The reply when the session ended while a gate was open. Never empty."""
+        version = s.get("active_version")
+        latest = latest_decisions(s.get("decisions") or [], version)
+        inc = [p for p, d in latest.items() if d["verdict"] == "include"]
+        uns = [p for p, d in latest.items() if d["verdict"] == "unsure"]
+        card = "plan" if gate.kind == "plan" else "paper set and outline"
+        return (f"The session ended while the {card} card ({gate.gate_id}) was waiting for your answer, so I "
+                f"stopped there and nothing after it was done this turn. Included so far: {', '.join(inc) or 'none'}. "
+                f"Needs your call: {', '.join(uns) or 'none'}.")
+
     def respond(self, s):
         route = s.get("route") or "other"
         body = self._report(s) if route in ("task", "criteria", "revise_text") else s.get("answer", "")
