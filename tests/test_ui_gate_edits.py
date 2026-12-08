@@ -133,6 +133,20 @@ class TestPaperSetCard(unittest.TestCase):
         del self.sections[0]
         res = self.edits()
         self.assertEqual(ops(res), [("remove_section", "S1")])  # the survivor's order is unchanged
+        self.assertEqual(res.problems, [])  # S1's papers go to "Other included studies" (§3.3)
+        self.assertEqual(ge.build_response(self.gate, res.edits)[1], [])
+
+    def test_removing_a_section_with_papers_needs_no_paper_edits(self):
+        in_s1 = [r["paper_id"] for r in self.papers if r["section_id"] == "S1"]
+        self.assertTrue(in_s1, "the sample needs papers in S1")
+        self.sections[:] = [s for s in self.sections if s["section_id"] != "S1"]
+        res = self.edits()
+        self.assertEqual((ops(res), res.problems), ([("remove_section", "S1")], []))
+        self.assertEqual(ge.build_response(self.gate, res.edits)[1], [])
+        # moving one of them to the other section still works in the same response
+        self.row(in_s1[0])["section_id"] = "S2"
+        res = self.edits()
+        self.assertEqual(ops(res), [("remove_section", "S1"), ("assign_section", in_s1[0])])
         self.assertEqual(ge.build_response(self.gate, res.edits)[1], [])
 
     def test_move_in_with_a_section(self):

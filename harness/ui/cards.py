@@ -261,14 +261,15 @@ def render_gate_card(gate, responder: str = "human") -> None:
         note = st.text_input("Note to the agent (optional, one sentence)", key=_state(gate, "note"))
         latency = time.monotonic() - st.session_state[shown_key]
         response, problems = ge.build_response(gate, result.edits, note, responder, latency)
-        if result.edits and problems and not result.problems:
+        if problems and not result.problems:  # e.g. a note longer than one sentence blocks Approve too
             for p in problems:
                 st.warning(p)
 
         left, right = st.columns(2)
         approve = left.button("Approve", type="primary", key=_state(gate, "approve"),
                               disabled=bool(result.edits) or "approve" not in gate.allowed_actions or response is None,
-                              help="Clear your edits to approve as proposed" if result.edits else None)
+                              help="Clear your edits to approve as proposed" if result.edits
+                              else "Fix the problem shown above to approve" if response is None else None)
         send = right.button("Send edits", key=_state(gate, "send"),
                             disabled=not result.edits or bool(result.problems) or response is None
                             or "edit" not in gate.allowed_actions)

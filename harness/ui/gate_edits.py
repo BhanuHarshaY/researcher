@@ -275,6 +275,9 @@ def paper_set_edits(gate, papers: list[dict], sections: list[dict], scopes: list
     if wanted != default:
         add("reorder", "reorder_sections", "section order", value={"order": wanted})
     valid_sections = set(final_ids) | {NOT_DISCUSSED}
+    # A removed section's papers go to "Other included studies" (DESIGN.md §3.3):
+    # remove_section moves them, so a row still showing that section needs no edit.
+    removed = set(original_s) - set(final_ids)
 
     # papers
     original_p = {r["paper_id"]: r for r in paper_rows(gate)}
@@ -287,8 +290,8 @@ def paper_set_edits(gate, papers: list[dict], sections: list[dict], scopes: list
         if verdict is None:
             res.problems.append(f"{pid}: pick a verdict")
             continue
-        if verdict != "include":
-            section = None  # only included papers have a section; a stale one is ignored
+        if verdict != "include" or section in removed:
+            section = None  # only included papers have a section; a stale or removed one is ignored
         if section is not None and section not in valid_sections:
             res.problems.append(f"{pid}: there is no section {section}")
             continue
@@ -304,7 +307,8 @@ def paper_set_edits(gate, papers: list[dict], sections: list[dict], scopes: list
             add("move", "move", pid, target=pid, value=value)
         elif verdict == "include" and section != before["section_id"] and section is not None:
             add("assign", "assign_section", pid, target=pid, value={"section_id": section})
-        elif verdict == "include" and section is None and before["section_id"] is not None:
+        elif (verdict == "include" and section is None and before["section_id"] is not None
+              and before["section_id"] not in removed):
             res.problems.append(f"{pid}: pick a section or 'not_discussed' for an included paper")
         elif verdict == "exclude" and crit != before["criterion_id"]:
             res.problems.append(f"{pid}: the reason for an exclusion can only change by moving the paper")
