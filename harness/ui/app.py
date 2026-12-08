@@ -9,7 +9,11 @@ Two views, picked in the sidebar:
   card shows the GateResponse it would send.
 
     streamlit run harness/ui/app.py
+    streamlit run harness/ui/app.py -- --case case1_systematic_review --agent proposed --provider anthropic
     streamlit run harness/ui/app.py -- --gates path/to/gate_messages.json
+
+--case, --agent and --provider only preselect the setup page; the person
+running the study confirms them there before starting.
 
 One participant session per server process (DESIGN.md §3.4).
 """
@@ -26,16 +30,23 @@ from pydantic import ValidationError
 if __package__ in (None, ""):  # `streamlit run harness/ui/app.py` runs this as a script
     sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
 
+from harness.config import PROVIDERS  # noqa: E402
 from harness.contracts import GATE_ADAPTER, gate_text_errors  # noqa: E402
 from harness.ui.cards import render_gate_card, reset_card, submitted_response  # noqa: E402
+from harness.ui.chat import render_session_page, session_open  # noqa: E402
 
 DEFAULT_GATES = Path(__file__).resolve().parents[2] / "design" / "samples" / "gate_messages.json"
 
 
 def parse_args(argv):
-    parser = argparse.ArgumentParser(description="Preview the gate cards")
+    parser = argparse.ArgumentParser(description="Literature-review sessions and gate-card preview")
     parser.add_argument("--gates", type=Path, default=DEFAULT_GATES,
                         help="a JSON file with a 'gates' list (default: the design samples)")
+    parser.add_argument("--case", help="the case selected on the setup page (default: _toy)")
+    parser.add_argument("--agent", choices=["proposed", "baseline"], help="the agent selected on the setup page")
+    parser.add_argument("--provider", choices=PROVIDERS,
+                        help="the provider selected on the setup page (default: fake for the proposed agent). "
+                             "The setup page can still change all three before a session starts.")
     return parser.parse_known_args(argv)[0]
 
 
@@ -56,11 +67,10 @@ def main():
     st.set_page_config(page_title="Literature review", layout="wide")
     with st.sidebar:
         view = st.radio("View", ["Session", "Gate preview"], horizontal=True,
-                        disabled="ui" in st.session_state,
+                        disabled=session_open(),
                         help="Gate preview is off while a session is open")
     if view == "Session":
-        from harness.ui.chat import render_session_page
-        render_session_page()
+        render_session_page({"case": args.case, "agent": args.agent, "provider": args.provider})
     else:
         preview(args)
 

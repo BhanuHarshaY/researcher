@@ -5,26 +5,51 @@ Both agents use this same view (OD13). The baseline never opens a gate, so it
 never shows a card. The page polls the session's outbox once a second
 (st.fragment), since Streamlit reruns the script on every interaction while
 the conversation runs in a background thread.
+
+One participant session per server process: the session lives at process
+level (st.cache_resource), not in st.session_state. A refresh, or a second
+tab, reattaches to the running session instead of opening a new setup page,
+and no tab can start a second (paid) run while one is open.
 """
 from __future__ import annotations
+
+import threading
 
 import streamlit as st
 
 from harness.config import CASES_DIR, MAX_TOOL_CALLS, MAX_USER_TURNS, PROVIDERS, load_models, resolve_models
+from harness.survey.survey import LIKERT, LIKERT_MAX, LIKERT_MIN, NASA_TLX
 
-from .cards import render_gate_card, submitted_response
+from .cards import render_gate_card, restore_response, submitted_response
 from .session import DONE, UISession, turn_activity
 
 GATE_PREFIXES = ("gplan-", "gpaper_set-")
 PAID_PROVIDERS = {"anthropic", "gemini"}
+SKIP = "Skip"
+TLX_CHOICES = list(range(0, 101, 5))
 
 
-def _cases() -> list[str]:
-    return sorted(p.parent.name for p in CASES_DIR.glob("*/case.yaml"))
+# ---------- the one session of this server process ----------
+@st.cache_resource
+def _shared() -> dict:
+    return {"state": None, "lock": threading.RLock()}
 
 
 def _state() -> dict | None:
-    return st.session_state.get("ui")
+    return _shared()["state"]
+
+
+def _lock():
+    return _shared()["lock"]
+
+
+def session_open() -> bool:
+    return _state() is not None
+
+
+def _changed(state: dict) -> None:
+    """Every tab rerenders when the shared state changes."""
+    state["version"] += 1
 
 
 def _clear_gate_state() -> None:
@@ -32,19 +57,29 @@ def _clear_gate_state() -> None:
         del st.session_state[key]
 
 
+def _cases() -> list[str]:
+    return sorted(p.parent.name for p in CASES_DIR.glob("*/case.yaml"))
+
+
+def _index(options: list, value, fallback: int = 0) -> int:
+    return options.index(value) if value in options else fallback
+
+
 # ---------- setup ----------
-def _setup() -> None:
+def _setup(defaults: dict) -> None:
     cfg = load_models()
     st.subheader("Start a session")
     cases = _cases()
     c1, c2, c3 = st.columns(3)
-    case = c1.selectbox("Case", cases, index=cases.index("_toy") if "_toy" in cases else 0)
-    agent = c2.selectbox("Agent", ["proposed", "baseline"])
+    case = c1.selectbox("Case", cases, index=_index(cases, defaults.get("case"), _index(cases, "_toy")))
+    agents = ["proposed", "baseline"]
+    agent = c2.selectbox("Agent", agents, index=_index(agents, defaults.get("agent")))
     if agent == "baseline":
         provider = c3.selectbox("Provider", ["anthropic"], help="The baseline runs only on Anthropic")
     else:
-        default = "fake" if "fake" in PROVIDERS else cfg.get("provider", "anthropic")
-        provider = c3.selectbox("Provider", list(PROVIDERS), index=list(PROVIDERS).index(default),
+        providers = list(PROVIDERS)
+        default = defaults.get("provider") or ("fake" if "fake" in providers else cfg.get("provider", "anthropic"))
+        provider = c3.selectbox("Provider", providers, index=_index(providers, default),
                                 help="fake costs nothing and needs no API key (development)")
     if provider in PAID_PROVIDERS:
         st.warning(f"Provider **{provider}** calls a paid API: a session costs real credits "
@@ -65,12 +100,15 @@ def _setup() -> None:
         st.caption(f"The first message is fixed and is sent for you. Then type your messages. "
                    f"Send {DONE} when you are finished. At most {MAX_USER_TURNS} messages.")
     if st.button("Start session", type="primary"):
-        _clear_gate_state()
-        st.session_state["ui"] = {
-            "session": UISession(case, agent, models).start(),
-            "history": [], "waiting": False, "survey": None, "finished": None,
-            "case": case, "agent": agent, "provider": provider,
-        }
+        with _lock():
+            shared = _shared()
+            if shared["state"] is None:  # another tab may have started one meanwhile
+                _clear_gate_state()
+                shared["state"] = {
+                    "session": UISession(case, agent, models).start(),
+                    "history": [], "waiting": False, "closed": False, "survey": None, "finished": None,
+                    "stopping": False, "case": case, "agent": agent, "provider": provider, "version": 0,
+                }
         st.rerun()
 
 
@@ -82,21 +120,25 @@ def _apply(state: dict, items: list[dict]) -> None:
             state["history"].append(item)
         if kind == "agent":
             state["waiting"] = True
+        elif kind == "closed":
+            state["closed"], state["waiting"] = True, False
         elif kind == "survey":
-            state["survey"] = item
+            state["survey"], state["waiting"] = item, False
         elif kind == "finished":
-            state["finished"] = item
-            state["waiting"] = False
+            state["finished"], state["survey"], state["waiting"] = item, None, False
+    if items:
+        _changed(state)
 
 
 def _forward_gate_answers(state: dict) -> None:
-    session = state["session"]
-    for item in state["history"]:
-        if item["kind"] == "gate" and not item.get("sent"):
-            response = submitted_response(item["gate"])
-            if response is not None:
-                session.user.answer(response)
-                item["sent"] = True
+    with _lock():
+        for item in state["history"]:
+            if item["kind"] == "gate" and not item.get("sent"):
+                response = submitted_response(item["gate"])
+                if response is not None:
+                    state["session"].user.answer(response)
+                    item["sent"], item["response"] = True, response
+                    _changed(state)
 
 
 def _history(state: dict) -> None:
@@ -111,6 +153,12 @@ def _history(state: dict) -> None:
             with st.chat_message("assistant"):
                 st.markdown(item["text"])
         elif kind == "gate":
+            if item.get("response") is not None:  # sent, maybe from before a refresh
+                restore_response(item["gate"], item["response"])
+            elif state["finished"] or state["stopping"]:  # nobody can answer it any more
+                with st.chat_message("assistant"):
+                    st.caption(f"{item['gate'].title} (not answered: the session ended)")
+                continue
             with st.chat_message("assistant"):
                 st.caption("The agent needs your approval before it goes on")
                 render_gate_card(item["gate"])
@@ -126,14 +174,16 @@ def _open_gate(state: dict) -> bool:
 def _poll() -> None:
     state = _state()
     if state is None:
+        if st.session_state.get("ui_seen") is not None:  # another tab started a new session or cleared it
+            st.rerun()
+        return
+    with _lock():
+        _apply(state, state["session"].drain())
+    if state["version"] != st.session_state.get("ui_seen"):
+        st.rerun()
+    if state["finished"] or state["waiting"] or state["survey"] or state["stopping"] or _open_gate(state):
         return
     session = state["session"]
-    items = session.drain()
-    if items:
-        _apply(state, items)
-        st.rerun()
-    if state["finished"] or state["waiting"] or state["survey"] or _open_gate(state):
-        return
     turn = session.user.turn
     calls = turn_activity(session.activity, turn)
     with st.chat_message("assistant"):
@@ -145,60 +195,144 @@ def _poll() -> None:
             st.caption(f"· {ev['name']}({args})")
 
 
+# ---------- survey (DESIGN.md §3.4, §8, OD16) ----------
+def survey_answers(participant_id: str, tlx: dict, likert: dict) -> tuple[dict | None, list[str]]:
+    """The form's values -> the answers UISession saves, or the problems to fix.
+    Every question needs an answer; "Skip" is an answer and is saved as None."""
+    problems = []
+    pid = (participant_id or "").strip()
+    if not pid:
+        problems.append("Participant ID")
+    for key, label, *_ in NASA_TLX:
+        if tlx.get(key) is None:
+            problems.append(label)
+    for n, *_ in LIKERT:
+        if likert.get(n) is None:
+            problems.append(f"Statement {n}")
+    if problems:
+        return None, problems
+    return {
+        "participant_id": pid,
+        "nasa_tlx": {k: None if v == SKIP else int(v) for k, v in tlx.items()},
+        "likert": {n: None if v == SKIP else int(v) for n, v in likert.items()},
+    }, []
+
+
 def _survey(state: dict) -> None:
-    item = state["survey"]
     with st.container(border=True):
-        st.markdown("**Session finished. Thank you!**")
-        st.caption("The post-session survey form comes next (OD16). For now, finishing writes the "
-                   "interview notes template to the run folder.")
-        if st.button("Finish", type="primary"):
-            from harness.survey.survey import write_interview_template
-            state["session"].survey_inbox.put(
-                lambda run_dir, config: write_interview_template(run_dir, config, None))
-            state["survey"] = None
+        st.markdown("**Session finished. Thank you!** Please answer the short survey (about 3 minutes).")
+        st.caption("Every question needs an answer. Choose **Skip** for any question you'd rather not answer.")
+        with st.form("survey"):
+            pid = st.text_input("Participant ID (as given by the study team)")
+            st.markdown("**Part 1 of 2.** Rate each from 0 to 100.")
+            tlx = {}
+            for key, label, question, lo, hi in NASA_TLX:
+                tlx[key] = st.selectbox(f"{label}: {question} (0 = {lo}, 100 = {hi})", TLX_CHOICES + [SKIP],
+                                        index=None, placeholder="Choose 0–100 or Skip", key=f"survey-tlx-{key}")
+            st.markdown("**Part 2 of 2.** How much do you agree? 1 = strongly disagree, 4 = neutral, "
+                        "7 = strongly agree.")
+            likert = {}
+            for n, _construct, text, _rev in LIKERT:
+                likert[n] = st.radio(f"{n}. {text}", list(range(LIKERT_MIN, LIKERT_MAX + 1)) + [SKIP],
+                                     index=None, horizontal=True, key=f"survey-likert-{n}")
+            submitted = st.form_submit_button("Submit survey", type="primary")
+        if submitted:
+            answers, missing = survey_answers(pid, tlx, likert)
+            if missing:
+                st.error("Please answer (or Skip): " + ", ".join(missing))
+                return
+            with _lock():
+                if state["survey"] is not None:
+                    state["session"].survey_inbox.put(answers)
+                    state["survey"] = None
+                    _changed(state)
             st.rerun()
 
 
+# ---------- sidebar and page ----------
 def _sidebar(state: dict) -> None:
     session = state["session"]
     with st.sidebar:
         st.markdown(f"**Session** · {state['case']} · {state['agent']} · {state['provider']}")
         st.caption(f"Message {session.user.turn} of {MAX_USER_TURNS}")
-        if state["finished"] is None:
-            if st.button("End session now", help="Stops the agent; the run folder keeps what happened"):
-                session.stop()
-        else:
+        if state["finished"] is not None:
             if st.button("New session", type="primary"):
-                session.stop()
-                del st.session_state["ui"]
+                with _lock():
+                    session.stop()
+                    _shared()["state"] = None
                 _clear_gate_state()
+                st.session_state.pop("ui_seen", None)
+                st.rerun()
+        elif state["stopping"]:
+            st.caption("Stopping… the run folder keeps what happened.")
+        elif not state["survey"]:
+            if st.button("End session now", help="Stops the agent and saves the session as aborted "
+                                                  "(not finished with /done). No survey follows."):
+                with _lock():
+                    state["stopping"], state["waiting"] = True, False
+                    _changed(state)
+                session.stop("end_session")
                 st.rerun()
 
 
-def render_session_page() -> None:
+def _finished(finished: dict) -> None:
+    if finished.get("error"):
+        st.error(f"The session stopped with an error: {finished['error']}")
+    elif finished.get("aborted"):
+        why = "the time limit passed" if finished["aborted"] == "idle_timeout" else "it was ended early"
+        st.warning(f"The session was aborted because {why}. What happened up to then is saved.")
+    elif finished.get("survey") == "timed_out":
+        st.warning("The survey wasn't submitted in time; it is saved as not completed.")
+    st.success(f"Run saved: `{finished['run_dir']}`" if finished.get("run_dir") else "Session ended.")
+
+
+def _chat_input(state: dict) -> None:
+    session = state["session"]
+    # The agent's reply to message MAX_USER_TURNS ends the conversation (channel.run_conversation),
+    # so the box stays off from the moment the last message is sent.
+    at_cap = state["closed"] or session.user.turn >= MAX_USER_TURNS
+    can_type = state["waiting"] and not (at_cap or state["stopping"] or state["finished"])
+    placeholder = (f"Message limit reached ({MAX_USER_TURNS} of {MAX_USER_TURNS})" if at_cap
+                   else f"Your message ({DONE} to finish)")
+    text = st.chat_input(placeholder, disabled=not can_type)
+    if not (text and can_type):
+        return
+    text = text.strip()
+    if not text:
+        return
+    with _lock():
+        if not state["waiting"]:  # another tab sent first
+            return
+        if not text.lower().startswith(DONE):
+            state["history"].append({"kind": "user", "text": text, "turn": session.user.turn + 1})
+        state["waiting"] = False
+        _changed(state)
+        session.user.send(text)
+    st.rerun()
+
+
+@st.fragment(run_every=2.0)
+def _watch_for_session() -> None:
+    """A tab left on the setup page joins a session another tab starts."""
+    if session_open():
+        st.rerun()
+
+
+def render_session_page(defaults: dict | None = None) -> None:
     state = _state()
     if state is None:
-        _setup()
+        st.session_state.pop("ui_seen", None)
+        _setup(defaults or {})
+        _watch_for_session()
         return
     _forward_gate_answers(state)
+    st.session_state["ui_seen"] = state["version"]
     _sidebar(state)
     _history(state)
     _poll()
 
     if state["survey"]:
         _survey(state)
-    finished = state["finished"]
-    if finished:
-        if finished.get("error"):
-            st.error(f"The session stopped with an error: {finished['error']}")
-        st.success(f"Run saved: `{finished['run_dir']}`" if finished.get("run_dir") else "Session ended.")
-
-    text = st.chat_input(f"Your message ({DONE} to finish)", disabled=not state["waiting"])
-    if text and state["waiting"]:
-        text = text.strip()
-        if text:
-            if not text.lower().startswith(DONE):
-                state["history"].append({"kind": "user", "text": text, "turn": state["session"].user.turn + 1})
-            state["waiting"] = False
-            state["session"].user.send(text)
-            st.rerun()
+    if state["finished"]:
+        _finished(state["finished"])
+    _chat_input(state)

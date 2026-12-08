@@ -112,6 +112,18 @@ def run_survey(run_dir: str | Path, inp=None, out=None) -> dict:
     except _EOF:
         print("\n[Input ended; remaining answers saved as null.]", file=out, flush=True)
 
+    result = save_survey(run_dir, participant_id, tlx, likert, completed)
+    print(f"\nThank you. Survey saved. The interviewer will now ask a few short questions.\n{RULE}",
+          file=out, flush=True)
+    return result
+
+
+def save_survey(run_dir: str | Path, participant_id: str | None, tlx: dict, likert: dict,
+                completed: bool) -> dict:
+    """Write survey.json. Used by the terminal survey and the Streamlit form,
+    so both write the same file. Missing or skipped answers are None."""
+    tlx = {k: tlx.get(k) for k, *_ in NASA_TLX}
+    likert = {n: likert.get(n) for n, *_ in LIKERT}
     result = {
         "participant_id": participant_id,
         "completed": completed,
@@ -125,11 +137,9 @@ def run_survey(run_dir: str | Path, inp=None, out=None) -> dict:
         "likert_scale": "1 = strongly disagree, 4 = neutral, 7 = strongly agree",
         "scores": score_survey(tlx, likert),
     }
-    with open(Path(run_dir) / "survey.json", "w") as f:
+    with open(Path(run_dir) / "survey.json", "w", encoding="utf-8") as f:
         json.dump(result, f, indent=2, ensure_ascii=False)
         f.write("\n")
-    print(f"\nThank you. Survey saved. The interviewer will now ask a few short questions.\n{RULE}",
-          file=out, flush=True)
     return result
 
 
@@ -151,5 +161,5 @@ def write_interview_template(run_dir: str | Path, config: dict, participant_id: 
         lines += [f"## {i}. {q}", "", "Notes:", "", ""]
     lines += ["## Other observations", "", ""]
     path = run_dir / "interview_notes.md"
-    path.write_text("\n".join(lines))
+    path.write_text("\n".join(lines), encoding="utf-8")
     return path

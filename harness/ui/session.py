@@ -12,6 +12,13 @@ talk through queues:
 - ``inbox`` (page -> thread): the person's next message, or None for /done.
 - ``gate_inbox`` (page -> thread): the GateResponse for the open gate.
 
+Every wait has a time limit, so a closed tab never leaves the thread waiting
+forever: no message or gate answer within ``idle_timeout_s`` aborts the
+session, and no survey within ``survey_timeout_s`` saves it as not completed.
+An aborted session (the "End session now" button or a time limit) raises
+UserAborted, which run_session records as user_aborted; trajectory, reward and
+cost are still written.
+
 ``UISession`` owns one run: the user, the thread and a feed of recorder events
 (tool calls, errors) for the activity panel. No Streamlit import here, so it is
 unit tested with the fake provider.
@@ -19,15 +26,19 @@ unit tested with the fake provider.
 from __future__ import annotations
 
 import queue
+import sys
 import threading
 import time
 from collections import deque
 
-from ..channel import DONE, User, is_done
+from ..channel import DONE, User, UserAborted, is_done
+
+IDLE_TIMEOUT_S = 30 * 60     # no message or gate answer for this long ends the session
+SURVEY_TIMEOUT_S = 30 * 60   # no survey for this long saves it as not completed
 
 
-class Stopped(Exception):
-    """The page ended the session while the agent waited on a gate."""
+class Stopped(UserAborted):
+    """The session was ended (button or time limit) while the agent waited on a gate."""
 
 
 _STOP = object()
@@ -36,12 +47,23 @@ _STOP = object()
 class StreamlitUser(User):
     source = "human"
 
-    def __init__(self, case_spec: dict):
+    def __init__(self, case_spec: dict, idle_timeout_s: float | None = IDLE_TIMEOUT_S):
         self.case = case_spec
         self.outbox: queue.Queue = queue.Queue()
         self.inbox: queue.Queue = queue.Queue()
         self.gate_inbox: queue.Queue = queue.Queue()
         self.turn = 0
+        self.idle_timeout_s = idle_timeout_s
+        self.stop_reason: str | None = None
+
+    def _wait(self, q: queue.Queue):
+        if self.stop_reason is not None:  # already stopped (e.g. timed out at a gate): don't wait again
+            return _STOP
+        try:
+            return q.get(timeout=self.idle_timeout_s)
+        except queue.Empty:
+            self.stop_reason = self.stop_reason or "idle_timeout"
+            return _STOP
 
     # ---------- called by the agent's thread ----------
     def next_message(self, agent_message: str | None) -> str | None:
@@ -52,17 +74,20 @@ class StreamlitUser(User):
             self.outbox.put({"kind": "user", "text": msg, "turn": 1, "fixed": True})
             return msg
         self.outbox.put({"kind": "agent", "text": agent_message, "turn": self.turn})
-        msg = self.inbox.get()
-        if msg is _STOP or is_done(msg):
+        msg = self._wait(self.inbox)
+        if msg is _STOP:
+            raise UserAborted(self.stop_reason or "end_session",
+                              f"the session was ended after turn {self.turn} without {DONE}")
+        if is_done(msg):
             return None
         self.turn += 1
         return msg
 
     def answer_gate(self, gate):
         self.outbox.put({"kind": "gate", "gate": gate, "turn": self.turn})
-        response = self.gate_inbox.get()
+        response = self._wait(self.gate_inbox)
         if response is _STOP:
-            raise Stopped("the session was ended while a gate was open")
+            raise Stopped(self.stop_reason or "end_session", "the session was ended while a gate was open")
         return response
 
     def close(self, agent_message: str | None) -> None:
@@ -77,9 +102,9 @@ class StreamlitUser(User):
     def answer(self, response) -> None:
         self.gate_inbox.put(response)
 
-    def stop(self) -> None:
-        """Unblock the agent's thread: /done if it waits for a message, Stopped
-        if it waits on a gate."""
+    def stop(self, reason: str = "end_session") -> None:
+        """Unblock the agent's thread: it raises UserAborted (Stopped at a gate)."""
+        self.stop_reason = self.stop_reason or reason
         self.inbox.put(_STOP)
         self.gate_inbox.put(_STOP)
 
@@ -88,19 +113,21 @@ class UISession:
     """One run in a background thread, on the shared run function."""
 
     ACTIVITY = ("tool_call", "gate_request", "gate_response", "budget_exhausted", "error", "agent_error",
-                "user_done", "max_user_turns_reached", "run_end")
+                "user_done", "user_aborted", "max_user_turns_reached", "run_end")
 
     def __init__(self, case_name: str, agent_name: str, models: dict, run_session=None,
-                 survey_timeout_s: float | None = None):
+                 survey_timeout_s: float | None = SURVEY_TIMEOUT_S,
+                 idle_timeout_s: float | None = IDLE_TIMEOUT_S):
         if run_session is None:
             from ..run import run_session
         from ..run import load_case
         self.case_name, self.agent_name, self.models = case_name, agent_name, models
         self.case = load_case(case_name)
-        self.user = StreamlitUser(self.case["spec"])
+        self.user = StreamlitUser(self.case["spec"], idle_timeout_s=idle_timeout_s)
         self.activity: deque = deque(maxlen=500)
         self.survey_inbox: queue.Queue = queue.Queue()
         self.survey_timeout_s = survey_timeout_s
+        self.survey_status: str | None = None   # completed | not_completed | timed_out
         self.result = None
         self.error: BaseException | None = None
         self._run_session = run_session
@@ -115,8 +142,8 @@ class UISession:
     def running(self) -> bool:
         return self._thread.is_alive()
 
-    def stop(self) -> None:
-        self.user.stop()
+    def stop(self, reason: str = "end_session") -> None:
+        self.user.stop(reason)
         self.survey_inbox.put(None)
 
     def drain(self) -> list[dict]:
@@ -134,12 +161,30 @@ class UISession:
             self.activity.append(ev)
 
     def _survey(self, run_dir, config) -> None:
-        """run_session calls this after a successful human session. The page
-        shows the survey and puts the answers (or None) on survey_inbox."""
+        """run_session calls this after a session that ended with /done or the
+        turn cap. The page shows the survey form and puts the answers on
+        survey_inbox: a dict with participant_id, nasa_tlx {key: 0-100 or None}
+        and likert {item: 1-7 or None}, or None (stopped). survey.json and
+        interview_notes.md are always written, and this never raises, so
+        run_session goes on to write cost.json."""
+        from ..survey.survey import save_survey, write_interview_template
         self.user.outbox.put({"kind": "survey", "run_dir": str(run_dir), "config": config})
-        answers = self.survey_inbox.get(timeout=self.survey_timeout_s)
-        if callable(answers):
-            answers(run_dir, config)
+        try:
+            answers = self.survey_inbox.get(timeout=self.survey_timeout_s)
+            self.survey_status = "completed" if answers else "not_completed"
+        except queue.Empty:
+            answers, self.survey_status = None, "timed_out"
+        answers = answers or {}
+        pid = answers.get("participant_id")
+        try:
+            save_survey(run_dir, pid, answers.get("nasa_tlx", {}), answers.get("likert", {}),
+                        completed=bool(answers))
+        except Exception as e:  # never lose cost.json over the survey
+            print(f"survey not saved ({type(e).__name__}: {e})", file=sys.stderr)
+        try:
+            write_interview_template(run_dir, config, pid)
+        except Exception as e:
+            print(f"interview notes not written ({type(e).__name__}: {e})", file=sys.stderr)
 
     def _run(self) -> None:
         try:
@@ -153,6 +198,7 @@ class UISession:
             ok = self.result.ok if self.result is not None else False
             run_dir = str(self.result.run_dir) if self.result is not None else None
             self.user.outbox.put({"kind": "finished", "ok": ok, "run_dir": run_dir,
+                                  "aborted": self.user.stop_reason, "survey": self.survey_status,
                                   "error": None if self.error is None else f"{type(self.error).__name__}: {self.error}"})
 
 
@@ -161,4 +207,5 @@ def turn_activity(activity, turn: int) -> list[dict]:
     return [ev for ev in activity if ev["type"] == "tool_call" and ev.get("turn") == turn]
 
 
-__all__ = ["DONE", "Stopped", "StreamlitUser", "UISession", "turn_activity"]
+__all__ = ["DONE", "IDLE_TIMEOUT_S", "SURVEY_TIMEOUT_S", "Stopped", "StreamlitUser", "UISession",
+           "UserAborted", "turn_activity"]
