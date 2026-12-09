@@ -1,0 +1,8 @@
+# Streamlit settings for harness/ui/app.py (read from the working directory, /app in Docker).
+# Nothing goes to external systems: no usage statistics, no browser auto-open.
+[browser]
+gatherUsageStats = false   # no usage statistics from user-study sessions
+serverAddress = "localhost"
+
+[server]
+headless = true
