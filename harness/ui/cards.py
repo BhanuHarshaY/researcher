@@ -282,3 +282,9 @@ def render_gate_card(gate, responder: str = "human") -> None:
 def submitted_response(gate):
     """The response the card stored, if it was submitted."""
     return st.session_state.get(_state(gate, "response"))
+
+
+def restore_response(gate, response) -> None:
+    """Show a card as sent after a page refresh: the sent response lives with
+    the session, the card's widget state lived in the old browser session."""
+    st.session_state.setdefault(_state(gate, "response"), response)

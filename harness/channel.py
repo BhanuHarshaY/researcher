@@ -63,6 +63,22 @@ def is_done(msg: str | None) -> bool:
     return msg is None or msg.strip().lower().startswith(DONE)
 
 
+class UserAborted(SessionStopped):
+    """Raised by a User when the person ends the session without /done (the
+    Streamlit page's "End session now" button, or no answer before a time
+    limit). run_session records it as a user_aborted event, not as an error
+    and not as user_done, and skips the survey. ``reason`` says which.
+
+    A SessionStopped subclass, so one raised from answer_gate (the UI's
+    Stopped) is recorded by the agent as session_stopped, not agent_error;
+    the run then ends with user_aborted when the user is next asked for a
+    message."""
+
+    def __init__(self, reason: str, message: str = ""):
+        super().__init__(message or f"session aborted: {reason}")
+        self.reason = reason
+
+
 class GateChannel:
     """Wraps user.answer_gate: records gate_request / gate_response events with
     the current user turn, and checks the answer is for the gate asked."""

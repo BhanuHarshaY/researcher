@@ -75,6 +75,30 @@ Useful options for `harness.run`:
 - `--start-index N`: number the runs from N, so several terminals can run in parallel without clashing.
 - `--no-score`: skip the LLM judge, which saves about $0.50 per run.
 
+### Human mode in the browser (Streamlit)
+
+The same human-mode session in a chat page, with G1 and G2 as editable cards
+and the survey as a form. It uses the same run function, so it writes the same
+run folder (no judge: rescore later with `harness.metrics.score`).
+
+```bash
+docker compose build      # once, after pulling (adds Streamlit)
+docker compose run --rm --service-ports harness streamlit run harness/ui/app.py
+# then open http://localhost:8501
+```
+
+- The setup page picks the case, agent and provider. `fake` costs nothing; the
+  others call a paid API. To preselect them, add for example
+  `-- --case case1_systematic_review --agent proposed --provider anthropic`.
+- One session per server: a refresh or a second tab reattaches to the running
+  session. "End session now" saves it as aborted (`user_aborted`, no survey;
+  pressed while a card is open, `session_stopped` is recorded first).
+  With no answer for 30 minutes the session is aborted; a survey not submitted
+  within 30 minutes is saved as not completed. Trajectory, reward and cost are
+  written in every case.
+- The port is published on 127.0.0.1 only, and Streamlit sends no usage
+  statistics (`.streamlit/config.toml`).
+
 Summarize the runs of a case (free; uses only the Python standard library, so it
 also runs on the host):
 

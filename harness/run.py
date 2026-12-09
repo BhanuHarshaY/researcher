@@ -29,7 +29,7 @@ from .agents.baseline import PROMPT_PATH as BASELINE_PROMPT_PATH
 from .agents.baseline import BaselineAgent
 from .agents.proposed import ProposedAgent
 from .agents.proposed.prompts import prompts_sha256
-from .channel import run_conversation
+from .channel import UserAborted, run_conversation
 from .config import (
     CASES_DIR, EFFORT, MAX_TOOL_CALLS, MAX_USER_TURNS, PROVIDERS, RUNS_DIR, load_budget, load_models,
     resolve_models,
@@ -211,13 +211,16 @@ def run_session(case_name: str, mode: str, agent_name: str = "baseline", run_ind
     recorder.write_config(config)
 
     t0 = time.monotonic()
-    ok = True
+    ok, aborted = True, False
     try:
         run_conversation(agent, user, recorder, MAX_USER_TURNS)
     except KeyboardInterrupt:
         recorder.event("interrupted")
         ok = False
         raise
+    except UserAborted as e:  # the person ended the session without /done: not an error, no survey
+        recorder.event("user_aborted", reason=e.reason, message=str(e))
+        ok, aborted = False, True
     except Exception as e:  # record, keep the partial trajectory, move on to the next run
         recorder.event("error", error_type=type(e).__name__, message=str(e),
                        traceback=traceback.format_exc())
@@ -231,7 +234,8 @@ def run_session(case_name: str, mode: str, agent_name: str = "baseline", run_ind
         reward = null_reward()
         reward.update(cost)
         recorder.write_reward(reward)
-        print(f"[run {run_index}] {'done' if ok else 'FAILED'}: {recorder.run_dir}", flush=True)
+        status = "done" if ok else "aborted" if aborted else "FAILED"
+        print(f"[run {run_index}] {status}: {recorder.run_dir}", flush=True)
 
     # Failed runs keep null quality metrics (scoring a broken conversation would mislead).
     if ok and mode == "human":

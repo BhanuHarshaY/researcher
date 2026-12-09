@@ -1336,6 +1336,7 @@ to an old one. Until Dec 2, owners may adjust their "owner default" decisions
 | 7 Dec 2026 | Sim gate rules as written in `shared/sim_gate_rules.md`: seven changes from §3.5 (listed below). §3.5 text is unchanged | Writing the rules and their code checks (Phase 1) | Pending team review in the sim gate rules PR |
 | 7 Dec 2026 | OD2: budget-fit results and split (pending team agreement; below). The cap stays at 40; `config/budget.yaml` splits the 36 work calls as search 10, chase 5, full records 13 (provisional), status 8 (plus calls the other steps leave unused), with a reserve of 4 | Phase 1 task 1: the fit measurement §4.5 asks for | Pending team agreement |
 | 7 Dec 2026 | Interface changes from the proposed-agent work (below): `Agent.close()` and the `try/finally` in `run_conversation`; the `SessionStopped` class and the `session_stopped` event; `budget_plan` in `config.json` | Run endings, gate stops and the budget fit (Phase 1) | Pending team review |
+| 8 Dec 2026 | `UserAborted` and the `user_aborted` event in `harness/channel.py` (below); `UserAborted`, and so the UI's `Stopped`, subclass `SessionStopped` | Ending a Streamlit session without `/done`, and a stop at an open gate (UI chat view) | Pending team review |
 
 ### 2 Dec 2026: Contracts v1 clarifications
 
@@ -1583,3 +1584,24 @@ shared interfaces (§3.1, §10), so all three of us review them.
    whatever the earlier steps leave unused. `design/samples/gate_plan.txt` and
    the identical `text` of the plan gate in `design/samples/gate_messages.json`
    changed to the same wording (§3.7).
+
+### 8 Dec 2026: `UserAborted` and stops in the Streamlit UI
+
+**Status: pending team review** (`feat/ui-chat-view`, PR #6). This changes
+the shared channel (§3.1), so all three of us review it.
+
+1. **`UserAborted`** (`harness/channel.py`). A `User` raises it when the
+   person ends the session without `/done`: the Streamlit page's "End session
+   now" button, or no answer within the time limit. Its `reason` says which
+   (`end_session`, `idle_timeout`). `run_session` records it as a
+   `user_aborted` event, not `error` or `user_done`, skips the survey, and
+   still writes the trajectory, reward and cost.
+2. **It subclasses `SessionStopped`.** The UI's `Stopped`
+   (`harness/ui/session.py`), raised when a stop comes while a gate is open,
+   subclasses `UserAborted`, so it is a `SessionStopped` too, as item 2 of the
+   7 Dec interface entry asked. A stop at a gate is therefore recorded as
+   `session_stopped` (not `agent_error`), and the agent gives its "the
+   session ended" reply. The page's next message wait then raises
+   `UserAborted` at once, so the run ends with `user_aborted`. A stop between
+   turns gives `user_aborted` only. Other users are unaffected: the sim user
+   and the terminal user never raise either class.
