@@ -17,7 +17,10 @@ forever: no message or gate answer within ``idle_timeout_s`` aborts the
 session, and no survey within ``survey_timeout_s`` saves it as not completed.
 An aborted session (the "End session now" button or a time limit) raises
 UserAborted, which run_session records as user_aborted; trajectory, reward and
-cost are still written.
+cost are still written. A stop while a gate is open raises Stopped, a
+UserAborted and so a SessionStopped: the agent records session_stopped and
+replies that the session ended, then the next message wait raises UserAborted
+at once, so the run ends with user_aborted.
 
 ``UISession`` owns one run: the user, the thread and a feed of recorder events
 (tool calls, errors) for the activity panel. No Streamlit import here, so it is
@@ -38,7 +41,9 @@ SURVEY_TIMEOUT_S = 30 * 60   # no survey for this long saves it as not completed
 
 
 class Stopped(UserAborted):
-    """The session was ended (button or time limit) while the agent waited on a gate."""
+    """The session was ended (button or time limit) while the agent waited on a
+    gate. A SessionStopped (through UserAborted), so the agent records it as
+    session_stopped, not agent_error."""
 
 
 _STOP = object()
@@ -113,7 +118,7 @@ class UISession:
     """One run in a background thread, on the shared run function."""
 
     ACTIVITY = ("tool_call", "gate_request", "gate_response", "budget_exhausted", "error", "agent_error",
-                "user_done", "user_aborted", "max_user_turns_reached", "run_end")
+                "session_stopped", "user_done", "user_aborted", "max_user_turns_reached", "run_end")
 
     def __init__(self, case_name: str, agent_name: str, models: dict, run_session=None,
                  survey_timeout_s: float | None = SURVEY_TIMEOUT_S,

@@ -132,12 +132,15 @@ class TestFakeSession(unittest.TestCase):
         with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as d, \
                 mock.patch.object(run, "RUNS_DIR", Path(d)):
             session = UISession("_toy", "proposed", FAKE).start()
-            seen = []
+            seen, shown = [], []
             while True:
                 item = next_item(session)
                 seen.append(item["kind"])
                 if item["kind"] == "gate":
+                    gate = item["gate"]
                     session.stop()
+                if item["kind"] == "agent":
+                    shown.append(item["text"])
                 if item["kind"] == "finished":
                     break
             session._thread.join(timeout=30)
@@ -151,7 +154,23 @@ class TestFakeSession(unittest.TestCase):
         self.assertEqual([e["reason"] for e in aborted], ["end_session"])
         self.assertNotIn("user_done", types)
         self.assertNotIn("gate_response", types)
+        self.assertNotIn("agent_error", types)                            # a stop is not an error
+        self.assertNotIn("error", types)
         self.assertEqual(next(e for e in traj if e["type"] == "run_end")["ok"], False)
+
+        # The stop at the gate is session_stopped, then the run ends with user_aborted.
+        (stopped,) = [e for e in traj if e["type"] == "session_stopped"]
+        self.assertEqual((stopped["turn"], stopped["gate_id"], stopped["error_type"]), (1, gate.gate_id, "Stopped"))
+        after = types[types.index("gate_request"):]
+        self.assertEqual([x for x in after if x in ("session_stopped", "agent_message", "user_aborted", "run_end")],
+                         ["session_stopped", "agent_message", "user_aborted", "run_end"])
+        # One reply for the turn: the agent's "the session ended" reply, not a stock error reply.
+        replies = [e["text"] for e in traj if e["type"] == "agent_message"]
+        self.assertEqual(len(replies), 1)
+        self.assertTrue(replies[0].startswith("The session ended while the plan card"), replies[0])
+        self.assertNotIn("couldn't finish this turn", replies[0])
+        self.assertEqual(shown, replies)                                  # the page showed only that reply
+        self.assertIn("session_stopped", [e["type"] for e in session.activity])
 
     def test_idle_timeout_aborts_and_writes_the_files(self):
         with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as d, \

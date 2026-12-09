@@ -91,7 +91,8 @@ docker compose run --rm --service-ports harness streamlit run harness/ui/app.py
   others call a paid API. To preselect them, add for example
   `-- --case case1_systematic_review --agent proposed --provider anthropic`.
 - One session per server: a refresh or a second tab reattaches to the running
-  session. "End session now" saves it as aborted (`user_aborted`, no survey).
+  session. "End session now" saves it as aborted (`user_aborted`, no survey;
+  pressed while a card is open, `session_stopped` is recorded first).
   With no answer for 30 minutes the session is aborted; a survey not submitted
   within 30 minutes is saved as not completed. Trajectory, reward and cost are
   written in every case.
