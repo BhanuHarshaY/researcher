@@ -51,6 +51,8 @@ class State(TypedDict, total=False):
     budget_exhausted: bool
     notes: list[str]                  # what wasn't done this turn
     answer: str
+    answered: bool                    # why_not / list_decisions answered from the log this turn
+    add_candidate: str | None         # a why-not paper found eligible: the one-item "Add X?" gate asks
     reply: str
 
 
@@ -67,4 +69,5 @@ def turn_input(turn: int, message: str) -> dict[str, Any]:
             "pending_criteria": None, "carry": [], "needs_search": False, "new_query_ids": [], "ran_this_turn": [],
             "outline_draft": None, "split": None, "claims_draft": [], "g1_next": "", "g2_next": "",
             "gates_this_turn": 0, "g1_round": 1, "g2_round": 1, "g1_edits": [],
-            "budget_exhausted": False, "notes": [], "answer": "", "reply": ""}
+            "budget_exhausted": False, "notes": [], "answer": "", "answered": False, "add_candidate": None,
+            "reply": ""}

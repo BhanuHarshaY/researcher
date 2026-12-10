@@ -36,8 +36,8 @@ from harness.llm import LLMSchemaError, LLMStopped
 from harness.tools.budgeted import BudgetExhausted
 
 from .gates import (
-    CRITERION_OPS, MAX_GATES_PER_TURN, MAX_ROUNDS, OUTLINE_OPS, apply_outline_edits, apply_plan_edits,
-    included_ids, latest_decisions, paper_set_gate, plan_gate, words,
+    CRITERION_OPS, MAX_GATES_PER_TURN, MAX_ROUNDS, OUTLINE_OPS, add_paper_gate,
+    apply_outline_edits, apply_plan_edits, found_by, included_ids, latest_decisions, paper_set_gate, plan_gate, words,
 )
 from .prompts import PROMPTS
 from .schemas import AnswerText, CriteriaDraft, IntakeOutput, OutlineDraft, QueryDraft, QueryPlan
@@ -49,6 +49,13 @@ STEP_ACTOR = {"search": "code:retrieve", "chase": "code:chase", "full_record": "
 NOTICE_RE = re.compile(r"\b(retraction|retracted|withdrawal|withdrawn|expression of concern)\b", re.I)
 PREPRINT_RE = re.compile(r"arxiv|biorxiv|medrxiv|edarxiv|psyarxiv|ssrn|preprint", re.I)
 INTENT_ORDER = ["criteria", "task", "why_not", "list_decisions", "revise_text", "other"]
+MAIN_ROUTES = ("criteria", "task", "revise_text")          # routes that run the pipeline; the rest answer from the log
+LOG_INTENTS = ("why_not", "list_decisions")                # answered from the log before respond, whatever the route
+SCOPE_TEXT = "Papers on topics outside the categories marked in scope"
+SCOPE_MARK = "Outside your scope:"                         # starts the rationale of a scope exclusion
+RESTORE_MARK = "Back in scope:"                            # starts the rationale of a scope restoration
+NOT_SEEN_RE = re.compile(r"\b(hadn't|had not|haven't|have not|never|not)\b[^.]{0,40}\b(seen|found|come across)\b|"
+                         r"\bfirst time\b|\bnew to (me|the review)\b", re.I)
 BASIS_NAME = {"title": "title", "snippet": "search snippet", "full": "full record"}
 RESPONDER_ACTOR = {"sim": "sim_user", "human": "user", "auto": "code:gate"}
 MIN_QUERIES = 6            # §4.1 asks for 6-12 per plan; the search share (10) caps it, so the prompt asks for 6-10
@@ -83,6 +90,23 @@ def status_criterion(crit: dict, result: str) -> str | None:
 
 def jaccard(a: set, b: set) -> float:
     return len(a & b) / len(a | b) if a and b else 0.0
+
+
+def title_match(name: str, titles: dict[str, str]) -> str | None:
+    """The paper whose title matches a title the researcher typed: the exact title (case and spacing ignored),
+    else a title containing the name or contained in it, else the title holding the most of the name's words
+    (at least 80%, common words ignored; ties by title-word Jaccard). None if nothing matches."""
+    want_txt = norm(name)
+    if not want_txt:
+        return None
+    pid = next((p for p, t in titles.items() if norm(t) == want_txt), None)
+    pid = pid or next((p for p, t in sorted(titles.items()) if want_txt in norm(t) or norm(t) in want_txt), None)
+    want = tokens(want_txt) - TITLE_STOP
+    if pid is None and want:
+        scored = sorted((-len(want & tokens(t)) / len(want), -jaccard(want, tokens(t) - TITLE_STOP), p)
+                        for p, t in titles.items())
+        pid = scored[0][2] if scored and -scored[0][0] >= NAMED_MATCH else None
+    return pid
 
 
 def first_author_key(authors) -> str | None:
@@ -263,12 +287,19 @@ class Pipeline:
         intents = list(dict.fromkeys(out.intents))
         if turn == 1 or not s["criteria"]:          # every turn 1 is a task (§2.6)
             intents = ["task"] + [i for i in intents if i not in ("task", "criteria")]
+        refs = [r for r in out.paper_refs if r.strip()]
+        if "why_not" in intents and not refs:       # "why did you drop studies?" names no paper: a decisions question
+            intents = [i for i in intents if i != "why_not"] + ["list_decisions"]
+        intents = list(dict.fromkeys(intents))
+        if len(intents) > 1:
+            intents = [i for i in intents if i != "other"]
         intents.sort(key=INTENT_ORDER.index)
-        notes = list(s["notes"])
-        if len(intents) > 1:   # skeleton: only the first intent is handled
-            notes.append(f"Also asked ({', '.join(intents[1:])}); this turn handled only '{intents[0]}'.")
-        return {"intents": intents, "route": intents[0], "paper_refs": out.paper_refs, "user_seq": entry.seq,
-                "messages": s["messages"] + [{"role": "user", "content": msg}], "notes": notes}
+        # One pass handles every intent (§2.6): criteria first; a task next to criteria is a re-search in the same
+        # pass (steer); why_not and list_decisions next to another route are answered from the log before respond.
+        route = next((i for i in MAIN_ROUTES if i in intents), intents[0])
+        self.recorder.event("route", turn=turn, intents=intents, route=route, paper_refs=refs)
+        return {"intents": intents, "route": route, "paper_refs": refs, "user_seq": entry.seq,
+                "messages": s["messages"] + [{"role": "user", "content": msg}]}
 
     # ---------- criteria ----------
     def _version(self, s, draft: dict, parent: dict | None) -> dict:
@@ -296,17 +327,86 @@ class Pipeline:
                     return []
                 except ValueError as e:
                     return [str(e)[:300]]
-            default = (CriteriaDraft(criteria=parent["criteria"], categories=parent["categories"]) if parent else
+            # The parent as it stands now: each category with its scope by the shared rule (a G2 set_scope after
+            # the parent's approval counts), so the next version keeps the researcher's scope choices.
+            scope = self.scope_now()
+            current = {"criteria": parent["criteria"],
+                       "categories": [dict(k, in_scope=scope.get(k["id"], k["in_scope"])) for k in parent["categories"]]
+                       } if parent else None
+            default = (CriteriaDraft(**current) if parent else
                        CriteriaDraft(criteria=[{"id": "C1", "kind": "include", "field": "other",
                                                 "text": "Matches the researcher's request", "checkable_at": "snippet"}],
                                      categories=[{"id": "K1", "label": "In scope", "in_scope": True}]))
-            out = self.ask(s, "criteria", {"message": s["user_message"],
-                                           "parent": {k: parent[k] for k in ("criteria", "categories")} if parent else None},
+            out = self.ask(s, "criteria", {"message": s["user_message"], "parent": current},
                            CriteriaDraft, check=check, fallback=lambda: default)
-            draft = out.model_dump(mode="json")
+            draft = self.with_scope_criterion(out.model_dump(mode="json"), parent)
         cv = self._version(s, draft, parent)
         self.L(s, "criteria_version", "node:criteria", CriteriaVersion(**cv))
         return {"pending_criteria": cv}
+
+    @staticmethod
+    def scope_criterion(crit: dict | None) -> str | None:
+        """The version's scope criterion: its first exclude criterion with field scope."""
+        return next((c["id"] for c in (crit or {}).get("criteria", []) if c["kind"] == "exclude"
+                     and c["field"] == "scope"), None)
+
+    def with_scope_criterion(self, draft: dict, parent: dict | None) -> dict:
+        """A version with categories gets one exclude criterion with field scope, so papers in out-of-scope
+        categories can be excluded under it (the contract: out-of-scope items are excludes, and an exclude names
+        a criterion). It keeps the parent's id and text when the parent had one; otherwise it is numbered after
+        the highest id. Approved at G1 like any other criterion."""
+        if not draft["categories"] or self.scope_criterion(draft):
+            return draft
+        old = next((c for c in (parent or {}).get("criteria", []) if c["id"] == self.scope_criterion(parent)), None)
+        taken = {c["id"] for c in draft["criteria"]}
+        if old is None or old["id"] in taken:
+            n = max([int(c["id"][1:]) for c in draft["criteria"] + (parent or {}).get("criteria", [])] + [0]) + 1
+            old = {"id": f"C{n}", "kind": "exclude", "field": "scope", "text": SCOPE_TEXT, "checkable_at": "snippet"}
+        return {**draft, "criteria": draft["criteria"] + [old]}
+
+    def scope_now(self) -> dict[str, bool]:
+        """Category id -> in scope, by the rule shared with the interface (harness/scope.py, over the log)."""
+        return {k: v["in_scope"] for k, v in self.log.scope().items()}
+
+    @staticmethod
+    def is_scope_exclusion(d: dict) -> bool:
+        return d["actor"] == "user" and (d.get("rationale") or "").startswith(SCOPE_MARK)
+
+    def apply_scope(self, s, decisions: list[dict], crit: dict, notes: list[str] | None = None) -> list[dict]:
+        """Papers in out-of-scope categories never enter the paper set (§2.5, §4.2). Their latest include or unsure
+        is superseded by an exclusion under the scope criterion, actor user, naming the gate that set the scope
+        (the combiner never overrides a unanimous vote). A paper whose category is back in scope returns to the
+        decision the scope exclusion superseded. The researcher's own moves stand. Appends to decisions."""
+        version, scope = crit["version"], self.log.scope()
+        scope_crit, by_id = self.scope_criterion(crit), {d["id"]: d for d in decisions}
+        missing = []
+        for pid, d in latest_decisions(decisions, version).items():
+            info = scope.get(d.get("category_id") or "")
+            if self.is_scope_exclusion(d):
+                orig = by_id.get(d.get("supersedes") or "")
+                if orig and (info is None or info["in_scope"]):
+                    self.add_decision(s, decisions, "code:scope", paper_id=pid, criteria_version=version, actor="user",
+                                      verdict=orig["verdict"], criterion_id=orig.get("criterion_id"),
+                                      quote=orig.get("quote"), basis=orig.get("basis"),
+                                      quote_verified=bool(orig.get("quote_verified")), category_id=orig.get("category_id"),
+                                      rationale=f"{RESTORE_MARK} {orig.get('category_id')} set in scope at "
+                                                f"{info['set_by'] if info else 'a later version'}; screening verdict restored.",
+                                      supersedes=d["id"])
+                continue
+            moved = d["actor"] == "user" and not (d.get("rationale") or "").startswith(RESTORE_MARK)
+            if info is None or info["in_scope"] or d["verdict"] == "exclude" or moved:   # the researcher's move stands
+                continue
+            if scope_crit is None:
+                missing.append(pid)
+                continue
+            self.add_decision(s, decisions, "code:scope", paper_id=pid, criteria_version=version, actor="user",
+                              verdict="exclude", criterion_id=scope_crit, category_id=d["category_id"],
+                              rationale=f"{SCOPE_MARK} {d['category_id']} set out of scope at {info['set_by']}.",
+                              supersedes=d["id"])
+        if missing and notes is not None:
+            notes.append(f"Out-of-scope categories, but criteria v{version} has no scope criterion, so these weren't "
+                         "excluded: " + ", ".join(missing))
+        return decisions
 
     # ---------- steer ----------
     def steer(self, s):
@@ -314,9 +414,12 @@ class Pipeline:
         carry = []
         if parent:
             touched = set(pending["diff"]["removed"]) | set(pending["diff"]["changed"])
+            by_id = {d["id"]: d for d in s["decisions"]}
             for pid, d in latest_decisions(s["decisions"], parent["version"]).items():
+                if self.is_scope_exclusion(d):          # scope is applied again under the new version
+                    d = by_id.get(d.get("supersedes") or "") or {}
                 # skeleton: excludes whose criterion is untouched carry forward; everything else is re-screened
-                if d["verdict"] == "exclude" and d.get("criterion_id") not in touched and d.get("quote"):
+                if d.get("verdict") == "exclude" and d.get("criterion_id") not in touched and d.get("quote"):
                     carry.append(d)
         needs = parent is None or bool(pending["diff"]["added"]) or "task" in s["intents"]
         return {"carry": carry, "needs_search": needs and s["g1_round"] == 1}
@@ -570,6 +673,9 @@ class Pipeline:
                   "year": papers[p].get("year"), "snippet": papers[p]["seen_text"].get("snippet"),
                   "abstract": papers[p]["seen_text"].get("abstract")} for p in order]
         ids_c = {c["id"] for c in crit["criteria"]} | {k["id"] for k in crit["categories"]}
+        scope_crit = self.scope_criterion(crit)
+        out_of_scope = {k for k, v in {**{k["id"]: k["in_scope"] for k in crit["categories"]},
+                                       **self.scope_now()}.items() if not v}
         data = {"batch_id": batch_id, "screener": who, "criteria": {k: crit[k] for k in ("version", "criteria", "categories")},
                 "candidates": cands}
 
@@ -583,6 +689,12 @@ class Pipeline:
                     errs[pid] = f"{pid}: unknown criterion or category id"
                 elif not self.quote_ok(v.quote, papers[pid], v.basis):
                     errs[pid] = f"{pid}: the quote isn't in the text seen at basis {v.basis}"
+                elif scope_crit and v.verdict == "exclude" and v.criterion_id == scope_crit \
+                        and v.category_id not in out_of_scope:
+                    # The scope criterion excludes a paper only when its category is marked out of scope.
+                    errs[pid] = (f"{pid}: excluded under the scope criterion {scope_crit}, but its category "
+                                 f"{v.category_id} isn't marked out of scope; give the criterion it fails, or put it "
+                                 "in the out-of-scope category it belongs to")
                 elif v.verdict == "include" and papers[pid]["seen_level"] == "title":
                     # Title-level rule (§4.1 vs §4.2): a title can justify an exclude, never an include.
                     errs[pid] = f"{pid} was seen only at title level: exclude it or leave it unsure, never include"
@@ -674,6 +786,7 @@ class Pipeline:
         crit, version = self.active(s), s["active_version"]
         papers, decisions, notes = dict(s["papers"]), list(s["decisions"]), list(s["notes"])
         exhausted = s["budget_exhausted"]
+        decisions = self.apply_scope(s, decisions, crit, notes)     # no record is opened for an out-of-scope paper
         todo = [p for p, d in latest_decisions(decisions, version).items()
                 if d["verdict"] == "unsure" and d["actor"] in ("combiner", "screener:A") and not d.get("reason")]
         opened, left = [], []
@@ -707,6 +820,7 @@ class Pipeline:
                 fields = {k: v[k] for k in ("verdict", "criterion_id", "quote", "basis", "category_id", "rationale")}
                 self.add_decision(s, decisions, "node:resolve", paper_id=pid, criteria_version=version,
                                   actor="resolver", quote_verified=True, **fields)
+            decisions = self.apply_scope(s, decisions, crit, notes)
         return {"papers": papers, "decisions": decisions, "notes": notes, "budget_exhausted": exhausted}
 
     # ---------- status ----------
@@ -898,16 +1012,9 @@ class Pipeline:
         undecided, not_found if nothing matches."""
         latest = latest_decisions(s["decisions"], s["active_version"])
         out = []
+        titles = {p: v["title"] for p, v in s["papers"].items()}
         for named in s.get("expected_named") or []:
-            name = norm(named["title"])
-            pid = next((p for p, v in s["papers"].items() if norm(v["title"]) == name), None)
-            pid = pid or next((p for p, v in sorted(s["papers"].items())
-                               if name and (name in norm(v["title"]) or norm(v["title"]) in name)), None)
-            want = tokens(name) - TITLE_STOP
-            if pid is None and want:
-                scored = sorted((-len(want & tokens(v["title"])) / len(want),
-                                 -jaccard(want, tokens(v["title"]) - TITLE_STOP), p) for p, v in s["papers"].items())
-                pid = scored[0][2] if scored and -scored[0][0] >= NAMED_MATCH else None
+            pid = title_match(named["title"], titles)
             verdict = "not_found" if pid is None else latest[pid]["verdict"] if pid in latest else "not_screened"
             out.append({"named": named["title"], "paper_id": pid, "verdict": verdict})
         return out
@@ -991,12 +1098,12 @@ class Pipeline:
         crit, version = self.active(s), s["active_version"]
         outline = s["outline_draft"]
         gate = paper_set_gate(s["turn"], s["g2_round"], version, crit, s["papers"], s["decisions"], s["status"],
-                              outline, s["coverage"], self.tools.state(), s["queries"], s["chased"], s["scope"],
+                              outline, s["coverage"], self.tools.state(), s["queries"], s["chased"], self.scope_now(),
                               citing=s.get("citing") or {})
         resp, problem = self._gate_response(s, gate, s["g2_round"])
         self._log_gate(s, gate, resp, problem)
         edits = [e.model_dump(mode="json") for e in resp.edits]
-        decisions, scope, queries, notes = list(s["decisions"]), dict(s["scope"]), list(s["queries"]), list(s["notes"])
+        decisions, queries, notes = list(s["decisions"]), list(s["queries"]), list(s["notes"])
         latest = latest_decisions(decisions, version)
         for e in edits:
             if e["op"] == "move":
@@ -1004,8 +1111,9 @@ class Pipeline:
                 self.add_decision(s, decisions, "code:gate", paper_id=e["target"], criteria_version=version, actor="user",
                                   verdict=v["to"], criterion_id=v.get("criterion_id"), category_id=old.get("category_id"),
                                   rationale="Moved by the researcher at the paper-set gate.", supersedes=old["id"])
-            elif e["op"] == "set_scope":
-                scope[e["target"]] = e["value"]["in_scope"]
+        # set_scope edits are in the logged gate response; the shared rule reads them from the log.
+        decisions = self.apply_scope(s, decisions, crit, notes)
+        scope = self.scope_now()
         inc = included_ids(decisions, version)
         outline = apply_outline_edits(outline, [e for e in edits if e["op"] in OUTLINE_OPS or e["op"] == "move"], set(inc))
         if any(e["op"] in OUTLINE_OPS or e["op"] == "move" for e in edits):
@@ -1043,7 +1151,8 @@ class Pipeline:
         self.L(s, "outline", "code:gate", OutlineVersion(**outline))
         return {"decisions": decisions, "scope": scope, "queries": queries, "notes": notes, "gates_this_turn": gates,
                 "paper_sets": s["paper_sets"] + [ps.model_dump(mode="json")], "outlines": s["outlines"] + [outline],
-                "outline_draft": None, "g2_next": "draft", "expected_named": named, "coverage": coverage}
+                "outline_draft": None, "expected_named": named, "coverage": coverage,
+                "g2_next": "revise_outline" if "revise_text" in s["intents"] else "draft"}
 
     # ---------- draft ----------
     def _evidence(self, paper: dict) -> list[dict]:
@@ -1134,24 +1243,28 @@ class Pipeline:
         return out[:3]
 
     # ---------- answer_from_log ----------
-    def _match_refs(self, s, refs):
-        out = []
-        for ref in refs:
-            pid = ref if ref in s["papers"] else next(
-                (p for p, v in s["papers"].items() if norm(ref) and (norm(ref) == norm(v["title"]) or
-                                                                       norm(ref) in norm(v["title"]))), None)
-            out.append((ref, pid))
-        return out
+    def _decision_fact(self, pid: str, d: dict, texts: dict, version: int) -> str:
+        """One logged decision as a fact: verdict, criterion, who decided, and the quote with its basis (or the
+        rationale when there is no quote, as for a scope exclusion or a move by the researcher)."""
+        crit_txt = f" under {d['criterion_id']} ({texts.get(d['criterion_id'], '')})" if d.get("criterion_id") else ""
+        basis = (f"based on the {BASIS_NAME[d['basis']]}: \"{d['quote']}\"" if d.get("quote") and d.get("basis")
+                 else f"because: {d.get('rationale') or d.get('reason') or 'no reason logged'}")
+        return f"decision under v{version}: {d['verdict']}{crit_txt} by {d['actor']}, {basis}"
 
     def answer_from_log(self, s):
+        """why_not and list_decisions, answered from the log's own entries (§4.6: why, dropped, exclusions, seen);
+        state is used only to match a named title to a paper id. A paper never seen is looked up now: a title
+        search and its full record, both from the reserve, then screened under the active criteria."""
         version, facts, notes = s["active_version"], [], list(s["notes"])
         papers, decisions = dict(s["papers"]), list(s["decisions"])
         crit = self.active(s)
         texts = {c["id"]: c["text"] for c in (crit or {}).get("criteria", [])}
-        if s["route"] == "why_not":
-            for ref, pid in self._match_refs(s, s["paper_refs"]) or [("(no paper named)", None)]:
-                if pid is None:
-                    facts.append(self._never_seen(s, ref, papers, decisions, crit))
+        titles = {p: v["title"] for p, v in papers.items()}
+        if "why_not" in s["intents"]:
+            for ref in s["paper_refs"]:
+                pid = ref if ref in papers else title_match(ref, titles)
+                if pid is None or not self.log.seen(pid)["seen"]:
+                    facts.append(self._never_seen(s, ref, papers, decisions, crit, texts))
                     continue
                 w = self.log.why(pid)
                 d = (w["latest"].get(version) or {}) if version else {}
@@ -1159,48 +1272,167 @@ class Pipeline:
                 if not d:
                     facts.append(f"[{pid}] was found ({how}) but not screened under v{version}.")
                     continue
-                basis = (f"based on the {BASIS_NAME[d['basis']]}: \"{d['quote']}\"" if d.get("quote")
-                         else "with no quote")
-                crit_txt = f" under {d['criterion_id']} ({texts.get(d['criterion_id'], '')})" if d.get("criterion_id") else ""
-                facts.append(f"[{pid}] {papers[pid]['title']}: found by {how}; decision under v{version}: "
-                             f"{d['verdict']}{crit_txt} by {d['actor']}, {basis}."
-                             + (f" Reason: {d['reason']}." if d.get("reason") else ""))
-            notes.append("Adding a paper from a why-not answer (the one-item paper-set gate) isn't built yet.")
-        else:
+                facts.append(f"[{pid}] {papers[pid]['title']}: found by {how}; {self._decision_fact(pid, d, texts, version)}.")
+        if "list_decisions" in s["intents"] and version:
+            earlier = [ps["criteria_version"] for ps in s["paper_sets"] if ps["criteria_version"] < version]
+            before = earlier[-1] if earlier else version - 1
+            if before >= 1:
+                dropped = self.log.dropped(before, version)
+                facts.append(f"Dropped between v{before} and v{version}: {len(dropped)} paper(s).")
+                for x in dropped:
+                    after = x["under_b"]
+                    why = self._decision_fact(x["paper_id"], after, texts, version) if after else "not screened again"
+                    facts.append(f"[{x['paper_id']}] {titles.get(x['paper_id'], '')}: included under v{before}; {why}.")
+            by_crit: dict = {}
             for d in self.log.exclusions(version):
-                facts.append(f"[{d['paper_id']}] excluded under {d.get('criterion_id')} by {d['actor']}, based on the "
-                             f"{BASIS_NAME.get(d.get('basis'), 'record')}: \"{d.get('quote')}\".")
-            if version and version > 1:
-                for x in self.log.dropped(version - 1, version):
-                    facts.append(f"[{x['paper_id']}] dropped between v{version - 1} and v{version}.")
+                by_crit.setdefault(d.get("criterion_id"), []).append(d["paper_id"])
+            for cid, ids in sorted(by_crit.items(), key=lambda kv: str(kv[0])):
+                facts.append(f"Excluded under {cid} ({texts.get(cid, '')}): {len(ids)} paper(s): "
+                             + ", ".join(f"[{p}]" for p in ids[:10]) + (" and more" if len(ids) > 10 else "") + ".")
+        # A why-not check that finds X eligible (included now, not in the approved set) proposes adding it.
+        candidate = None
+        if "why_not" in s["intents"] and version and s["paper_sets"]:
+            latest = latest_decisions(decisions, version)
+            in_set = set(s["paper_sets"][-1]["included"])
+            for ref in s["paper_refs"]:
+                pid = ref if ref in papers else title_match(ref, {p: v["title"] for p, v in papers.items()})
+                if pid and (latest.get(pid) or {}).get("verdict") == "include" and pid not in in_set:
+                    candidate = pid
+                    break
+        if candidate and not self.can_open_add_gate(s):
+            facts.append(f"[{candidate}] meets the criteria but isn't in the approved set; this turn has no gate left "
+                         f"to ask, so tell me in your next message if you want it added.")
+            candidate = None
+        facts = facts or ["There is no logged decision to report yet."]
         named = set(re.findall(r"\[([^\]\s]+)\]", " ".join(facts)))
+        unseen = [f for f in facts if f.startswith(("I hadn't seen", "I haven't seen"))]
 
         def check(out):
             stray = set(re.findall(r"\b[A-Z]\d{2,}\b", out.text)) - named - set(papers)
-            return (["empty answer"] if not out.text.strip() else []) + (
+            errs = (["empty answer"] if not out.text.strip() else []) + (
                 [f"names papers with no log entry: {sorted(stray)}"] if stray else [])
+            if unseen and not NOT_SEEN_RE.search(out.text):     # the process must be told as it happened
+                errs.append("a fact says a paper hadn't been seen before this turn; the answer must say so")
+            return errs
         out = self.ask(s, "answer_from_log", {"question": s["user_message"], "facts": facts}, AnswerText,
                        check=check, fallback=lambda: AnswerText(text=" ".join(facts)))
-        return {"answer": out.text, "papers": papers, "decisions": decisions, "notes": notes}
+        return {"answer": out.text, "answered": True, "papers": papers, "decisions": decisions, "notes": notes,
+                "add_candidate": candidate}
 
-    def _never_seen(self, s, ref, papers, decisions, crit) -> str:
-        """A paper the agent never saw: say so, search for it (from the reserve) and screen it now."""
+    def can_open_add_gate(self, s) -> bool:
+        """The one-item gate opens only within the gate limit (2 per turn) and when this turn had no paper-set gate
+        (both would take the id gpaper_set-t<turn>-r1)."""
+        g2_now = any(str(ps.get("approved_by", "")).startswith(f"gpaper_set-t{s['turn']}-") for ps in s["paper_sets"])
+        return s["gates_this_turn"] < MAX_GATES_PER_TURN and not g2_now
+
+    # ---------- the one-item G2: "Add X to the set?" ----------
+    def gate_add_paper(self, s):
+        """Approve adds X to a new paper-set version, in "Other included studies" or the section the researcher
+        assigns, with a new outline version (source gate). A move to exclude leaves it out, as a user decision.
+        Nothing above the interrupt has side effects (the node re-runs on resume)."""
+        pid, version = s["add_candidate"], s["active_version"]
+        decisions, notes = list(s["decisions"]), list(s["notes"])
+        latest = latest_decisions(decisions, version)
+        outline, ps_old = s["outlines"][-1], s["paper_sets"][-1]
+        gate = add_paper_gate(s["turn"], version, s["papers"][pid], latest[pid], s["status"].get(pid), outline,
+                              s["coverage"], self.tools.state(), found_by(pid, s["queries"], s["chased"],
+                                                                         s.get("citing") or {}))
+        resp, problem = self._gate_response(s, gate, 1)
+        self._log_gate(s, gate, resp, problem)
+        edits = [e.model_dump(mode="json") for e in resp.edits]
+        out = {"gates_this_turn": s["gates_this_turn"] + 1, "add_candidate": None}
+        moved = next((e for e in edits if e["op"] == "move" and e["target"] == pid), None)
+        if moved and moved["value"]["to"] != "include":
+            self.add_decision(s, decisions, "code:gate", paper_id=pid, criteria_version=version, actor="user",
+                              verdict=moved["value"]["to"], criterion_id=moved["value"].get("criterion_id"),
+                              category_id=latest[pid].get("category_id"), supersedes=latest[pid]["id"],
+                              rationale="Left out by the researcher at the add-paper gate.")
+            return {**out, "decisions": decisions,
+                    "answer": (s.get("answer") or "") + f"\n\nAs you chose, [{pid}] stays out of the set."}
+        assign = next((e for e in edits if e["op"] == "assign_section" and e["target"] == pid), None)
+        home = assign["value"]["section_id"] if assign else next(
+            i.section_id for i in gate.sections() if pid in i.papers)
+        inc = list(ps_old["included"]) + [pid]
+        new = apply_outline_edits(outline, [{"op": "assign_section", "target": pid, "value": {"section_id": home}}],
+                                  set(inc))
+        latest = latest_decisions(decisions, version)
+        ps = PaperSetVersion(version=len(s["paper_sets"]) + 1, criteria_version=version, included=inc,
+                             unsure=[p for p, d in latest.items() if d["verdict"] == "unsure"],
+                             excluded_count=sum(d["verdict"] == "exclude" for d in latest.values()),
+                             approved_by=gate.gate_id)
+        self.L(s, "paper_set", "code:gate", ps)
+        ov = {**new, "version": len(s["outlines"]) + 1, "paper_set_version": ps.version, "source": "gate",
+              "approved_by": gate.gate_id}
+        self.L(s, "outline", "code:gate", OutlineVersion(**ov))
+        where = next((x["title"] for x in new["sections"] if pid in x["papers"]), "not discussed")
+        return {**out, "paper_sets": s["paper_sets"] + [ps.model_dump(mode="json")],
+                "outlines": s["outlines"] + [OutlineVersion(**ov).model_dump(mode="json")],
+                "answer": (s.get("answer") or "") + f"\n\nAdded [{pid}] to the approved set ({where}); the report "
+                                                    "includes it when it is next drafted."}
+
+    def _never_seen(self, s, ref, papers, decisions, crit, texts) -> str:
+        """A paper the agent never saw: say so, find it with a title search and open its full record (both from the
+        reserve), and screen it now under the active criteria. The decision is reported from the log."""
         try:
             res = self.tools.search_papers(ref, None, 5, actor="code:answer", use_reserve=True)
         except BudgetExhausted:
             return f"I haven't seen \"{ref}\", and the tool budget for this turn is used up, so I couldn't search."
-        hits = res["results"]
-        if not hits:
-            return f"I haven't seen \"{ref}\"; a search for it now found nothing."
-        top = hits[0]
-        self.upsert(papers, top["id"], "snippet", top.get("title"), top.get("year"), top.get("venue"),
-                    top.get("snippet") or "")
+        pid = title_match(ref, {r["id"]: r["title"] for r in res["results"]})
+        if pid is None:
+            return f"I haven't seen \"{ref}\", and a title search for it now found no matching paper."
+        hit = next(r for r in res["results"] if r["id"] == pid)
+        self.upsert(papers, pid, "snippet", hit.get("title"), hit.get("year"), hit.get("venue"), hit.get("snippet") or "")
+        opened = True
+        try:
+            rec = self.tools.get_paper(pid, actor="code:answer", use_reserve=True)
+            self.upsert(papers, pid, "full", rec.get("title"), rec.get("year"), rec.get("venue"), record=rec)
+        except BudgetExhausted:
+            opened = False
         if crit is None:
-            return f"I hadn't seen \"{ref}\"; searching now found [{top['id']}]."
-        self._screen_ids(s, [top["id"]], crit, decisions, papers, batch_prefix=80)
-        d = latest_decisions(decisions, crit["version"])[top["id"]]
-        return (f"I hadn't seen \"{ref}\" before. Searching now found [{top['id']}] {top.get('title')}; screened now: "
-                f"{d['verdict']}" + (f" under {d['criterion_id']}" if d.get("criterion_id") else "") + ".")
+            return f"I hadn't seen \"{ref}\"; a title search now found [{pid}] {hit.get('title')}."
+        self._screen_ids({**s, "papers": papers}, [pid], crit, decisions, papers, batch_prefix=80)
+        self.apply_scope(s, decisions, crit)
+        d = self.log.why(pid)["latest"].get(crit["version"]) or {}
+        return (f"I hadn't seen \"{ref}\" before. A title search now found [{pid}] {hit.get('title')}; "
+                + ("I opened its full record and " if opened else "the budget left no call for its full record, so I ")
+                + f"screened it now: {self._decision_fact(pid, d, texts, crit['version'])}.")
+
+    # ---------- revise_outline (a chat request that changes the structure) ----------
+    def revise_outline(self, s):
+        """A chat request that changes the report's structure becomes a new outline version with source chat,
+        approved by the message's log seq, with no gate (§2.6). Drafting then follows it. A request that doesn't
+        change the structure leaves the outline as it is."""
+        if not s["outlines"] or not s["paper_sets"]:
+            return {}
+        current, approved = s["outlines"][-1], s["paper_sets"][-1]["included"]
+
+        def check(d):
+            placed = [p for sec in d.sections for p in sec.papers] + d.not_discussed
+            bad = sorted(set(placed) - set(approved))
+            dup = sorted({p for p in placed if placed.count(p) > 1})
+            return ([f"papers not in the approved set: {bad}"] if bad else []) + (
+                [f"papers placed twice: {dup}"] if dup else [])
+        draft = self.ask(s, "revise_outline", {
+            "message": s["user_message"],
+            "outline": {"sections": [{k: x[k] for k in ("section_id", "title", "papers")} for x in current["sections"]],
+                        "not_discussed": current["not_discussed"]},
+            "papers": [{"id": p, "title": s["papers"][p]["title"], "year": s["papers"][p].get("year")} for p in approved]},
+            OutlineDraft, check=check,
+            fallback=lambda: OutlineDraft(sections=[{k: x[k] for k in ("section_id", "title", "papers")}
+                                                    for x in current["sections"]],
+                                          not_discussed=current["not_discussed"]))
+        d = draft.model_dump(mode="json")
+        new = apply_outline_edits({**current, "sections": d["sections"], "not_discussed": d["not_discussed"]}, [],
+                                  set(approved))
+
+        def shape(o):
+            return ([(x["title"], x["papers"]) for x in o["sections"]], sorted(o["not_discussed"]))
+        if shape(new) == shape(current):
+            return {}
+        ov = {**new, "version": len(s["outlines"]) + 1, "paper_set_version": current["paper_set_version"],
+              "source": "chat", "approved_by": s["user_seq"]}
+        self.L(s, "outline", "node:revise_outline", OutlineVersion(**ov))
+        return {"outlines": s["outlines"] + [OutlineVersion(**ov).model_dump(mode="json")]}
 
     # ---------- respond ----------
     def _report(self, s) -> str:
@@ -1258,9 +1490,32 @@ class Pipeline:
         return (f"The session ended while {where}, so I stopped there and nothing after it was done this turn. "
                 f"Included so far: {', '.join(inc) or 'none'}. Needs your call: {', '.join(uns) or 'none'}.")
 
+    def outside_scope(self, s) -> str:
+        """The papers set aside because their category is out of scope, under their own heading with the category,
+        so the chat shows them as excluded (the judge reads only chat messages, OD9)."""
+        version = s.get("active_version")
+        scope = self.log.scope()
+        rows = []
+        for pid, d in sorted(latest_decisions(s["decisions"], version).items()):
+            info = scope.get(d.get("category_id") or "")
+            if d["verdict"] == "exclude" and info and not info["in_scope"]:
+                p = s["papers"].get(pid, {})
+                rows.append(f"- [{pid}] {plain(p.get('title', ''))} ({p.get('year')}) · {d['category_id']} "
+                            f"{plain(info['label'])}")
+        if not rows:
+            return ""
+        return ("## Outside your scope (set aside, not included)\n"
+                "These papers are in topic categories marked out of scope, so they are not part of the review:\n"
+                + "\n".join(rows))
+
     def respond(self, s):
         route = s.get("route") or "other"
-        body = self._report(s) if route in ("task", "criteria", "revise_text") else s.get("answer", "")
+        report = route in MAIN_ROUTES
+        answer = (s.get("answer") or "").strip()
+        body = "\n\n".join(x for x in (
+            self._report(s) if report else "",
+            (f"## Your question\n{answer}" if report and answer else answer),
+            self.outside_scope(s) if report else "") if x)
         notes = list(dict.fromkeys(s["notes"]))
         if s["budget_exhausted"]:
             notes.append(f"The tool budget for this turn ran out ({self.tools.used} of {self.tools.cap} calls); "

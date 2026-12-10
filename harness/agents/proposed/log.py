@@ -4,11 +4,16 @@ Each line is a contracts LogEntry; seq increases by one per line and
 prev_sha256 chains each line to the one before. Entries are written before
 the state update they describe, and are never edited.
 
-Query helpers (stubs for now; answer_from_log uses only these):
+Query helpers (§4.6; answer_from_log uses only these for its facts):
 - why(paper_id): every decision on the paper, the latest per criteria
   version, and how it was found;
 - dropped(vA, vB): papers included under vA and not under vB;
-- exclusions(version): the latest excluding decision per paper.
+- exclusions(version): the latest excluding decision per paper;
+- queries(): every query with its latest state and result;
+- seen(paper_id): whether any tool result returned the paper, and which;
+- scope(): each category's scope by the shared rule (harness/scope.py).
+
+The file is read and written as UTF-8 whatever the locale.
 """
 from __future__ import annotations
 
@@ -18,6 +23,7 @@ from pathlib import Path
 
 from harness.contracts import LogEntry, line_sha256
 from harness.contracts.log import Usage
+from harness.scope import category_scope
 
 
 class RunLog:
@@ -25,7 +31,7 @@ class RunLog:
         self.path = Path(path)
         self.seq, self.prev = 0, None
         if self.path.exists():                       # resuming: continue the chain
-            lines = self.path.read_text().splitlines()
+            lines = self.path.read_text(encoding="utf-8").splitlines()
             if lines:
                 self.seq = json.loads(lines[-1])["seq"]
                 self.prev = line_sha256(lines[-1])
@@ -36,7 +42,7 @@ class RunLog:
                          usage=Usage(**usage) if usage else None)
         line = entry.model_dump_json()
         self.path.parent.mkdir(parents=True, exist_ok=True)
-        with open(self.path, "a") as f:
+        with open(self.path, "a", encoding="utf-8") as f:
             f.write(line + "\n")
         self.seq, self.prev = entry.seq, line_sha256(line)
         return entry
@@ -44,10 +50,10 @@ class RunLog:
     def entries(self, kind: str | None = None) -> list[LogEntry]:
         if not self.path.exists():
             return []
-        out = [LogEntry.model_validate_json(line) for line in self.path.read_text().splitlines()]
+        out = [LogEntry.model_validate_json(line) for line in self.path.read_text(encoding="utf-8").splitlines()]
         return [e for e in out if kind is None or e.kind == kind]
 
-    # ---------- query helpers (stubs) ----------
+    # ---------- query helpers ----------
     def _latest_by_version(self) -> dict[tuple[str, int], object]:
         latest = {}
         for e in self.entries("decision"):
@@ -85,3 +91,27 @@ class RunLog:
     def exclusions(self, version: int) -> list[dict]:
         return [d.model_dump(mode="json") for (pid, v), d in sorted(self._latest_by_version().items())
                 if v == version and d.verdict == "exclude"]
+
+    def queries(self) -> list[dict]:
+        """Every query, in first-logged order, with later updates (state, result) applied."""
+        out: dict[str, dict] = {}
+        for e in self.entries("query"):
+            q = e.payload.model_dump(mode="json", exclude_none=True)
+            out[q["id"]] = {**out.get(q["id"], {}), **q}
+        return list(out.values())
+
+    def seen(self, paper_id: str) -> dict:
+        """Whether a tool result returned the paper: the tools and log seqs, and whether its record was opened."""
+        hits = [{"seq": e.seq, "tool": e.payload.name, "actor": e.actor} for e in self.entries("tool_result")
+                if paper_id in e.payload.ids]
+        return {"paper_id": paper_id, "seen": bool(hits), "hits": hits,
+                "record_opened": any(h["tool"] == "get_paper" for h in hits)}
+
+    def raw_entries(self) -> list[dict]:
+        if not self.path.exists():
+            return []
+        return [json.loads(line) for line in self.path.read_text(encoding="utf-8").splitlines() if line.strip()]
+
+    def scope(self) -> dict[str, dict]:
+        """Category id -> {in_scope, label, set_by, seq}: the shared rule (harness/scope.py)."""
+        return category_scope(self.raw_entries())

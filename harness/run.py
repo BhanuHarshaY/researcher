@@ -60,7 +60,7 @@ def provider_config(models: dict) -> dict:
 def write_cost(run_dir, prices: dict) -> dict:
     """cost.json: agent + sim user + judge, from usage x prices_usd_per_mtok."""
     cost = run_cost(run_dir, prices)
-    with open(run_dir / "cost.json", "w") as f:
+    with open(run_dir / "cost.json", "w", encoding="utf-8") as f:
         json.dump(cost, f, indent=2)
         f.write("\n")
     return cost
