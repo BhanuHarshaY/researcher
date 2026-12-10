@@ -33,6 +33,7 @@ import sys
 import threading
 import time
 from collections import deque
+from pathlib import Path
 
 from ..channel import DONE, User, UserAborted, is_done
 
@@ -134,6 +135,7 @@ class UISession:
         self.survey_timeout_s = survey_timeout_s
         self.survey_status: str | None = None   # completed | not_completed | timed_out
         self.result = None
+        self.run_dir: Path | None = None   # known once run_session builds the user (the log lives here)
         self.error: BaseException | None = None
         self._run_session = run_session
         self._thread = threading.Thread(target=self._run, name=f"ui-{case_name}-{agent_name}", daemon=True)
@@ -191,11 +193,15 @@ class UISession:
         except Exception as e:
             print(f"interview notes not written ({type(e).__name__}: {e})", file=sys.stderr)
 
+    def _user_factory(self, mode, case, tools, models, recorder) -> StreamlitUser:
+        self.run_dir = Path(recorder.run_dir)
+        return self.user
+
     def _run(self) -> None:
         try:
             self.result = self._run_session(
                 self.case_name, "human", self.agent_name, models=self.models, case=self.case,
-                user_factory=lambda *a: self.user, survey=self._survey, score=False, on_event=self._on_event,
+                user_factory=self._user_factory, survey=self._survey, score=False, on_event=self._on_event,
             )
         except BaseException as e:  # shown on the page; the run folder keeps the partial trajectory
             self.error = e

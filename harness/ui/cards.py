@@ -18,6 +18,7 @@ import streamlit as st
 from harness.contracts.base import CRITERION_FIELDS
 
 from . import gate_edits as ge
+from . import record
 
 GROUP_LABELS = {
     "included": "Included",
@@ -73,7 +74,26 @@ def _header(gate):
 
 
 # ---------- G1 ----------
-def _plan_tables(gate):
+def _criteria_changes(gate, previous: dict | None) -> None:
+    """The criteria-change diff on a plan card: this proposal against the
+    criteria approved before it (DESIGN.md §5)."""
+    if previous is None:
+        return
+    rows = record.criteria_change_rows(previous, record.gate_criteria(gate))
+    with st.container(border=True):
+        st.markdown(f"**Changes from the approved criteria v{previous['version']}**")
+        if not rows:
+            st.caption("No change to the criteria or categories.")
+            return
+        st.dataframe(pd.DataFrame(rows), hide_index=True, width="stretch",
+                     column_config={"id": "Id", "type": "Type", "change": "Change",
+                                    "before": st.column_config.TextColumn("Before", width="large"),
+                                    "after": st.column_config.TextColumn("After", width="large")})
+        st.caption("Papers kept, dropped and added show in the review record after the re-screen.")
+
+
+def _plan_tables(gate, context: dict):
+    _criteria_changes(gate, context.get("previous"))
     allowed = set(gate.edit_ops)
     can_edit = "edit" in gate.allowed_actions
     crit_dynamic = can_edit and bool({"add_criterion", "remove_criterion"} & allowed)
@@ -155,7 +175,8 @@ def _coverage(gate):
             st.markdown("- **Left undone:** " + "; ".join(c.left_undone))
 
 
-def _paper_set_tables(gate):
+def _paper_set_tables(gate, context: dict):
+    labels = context.get("labels") or {}
     allowed = set(gate.edit_ops)
     can_edit = "edit" in gate.allowed_actions
     outline_ops = {"add_section", "rename_section", "remove_section", "reorder_sections"}
@@ -178,6 +199,7 @@ def _paper_set_tables(gate):
     rows = ge.paper_rows(gate)
     for r in rows:
         r["group"] = GROUP_LABELS[r["group"]]
+        r["category_id"] = record.scope_label(r["category_id"], labels)  # scope chip (display only)
     criteria_seen = sorted({r["criterion_id"] for r in rows if r["criterion_id"]}, key=ge._id_number)
     papers = _editor(
         rows, _state(gate, "papers"),
@@ -196,25 +218,27 @@ def _paper_set_tables(gate):
             "quote": st.column_config.TextColumn("Quote", width="medium"),
             "basis": st.column_config.TextColumn("Basis", width="small"),
             "status": st.column_config.TextColumn("Status", width="small"),
-            "category_id": st.column_config.TextColumn("Category", width="small"),
+            "category_id": st.column_config.TextColumn("Scope", width="medium"),
             "votes": st.column_config.TextColumn("Votes", width="small", help="Screeners A, B, C"),
             "found_by": st.column_config.TextColumn("Found by", width="small"),
         },
         disabled=[c for c in rows[0] if c not in (
             (["verdict", "criterion_id"] if can_edit and "move" in allowed else [])
             + (["section_id"] if can_edit and {"assign_section", "move"} & allowed else []))] if rows else [],
-        order=["group", "paper_id", "verdict", "criterion_id", "section_id", "title", "year", "quote",
-               "basis", "status", "category_id", "votes", "found_by"],
+        order=["group", "paper_id", "verdict", "criterion_id", "section_id", "title", "category_id", "year",
+               "quote", "basis", "status", "votes", "found_by"],
     )
 
     scopes = None
     if ge.scope_rows(gate) and can_edit and "set_scope" in allowed:
         st.markdown("**Categories** · untick a category to put its papers outside your scope")
         scopes = _editor(
-            ge.scope_rows(gate), _state(gate, "scopes"),
+            [{**r, "label": (labels.get(r["id"]) or {}).get("label", "")} for r in ge.scope_rows(gate)],
+            _state(gate, "scopes"),
             {"id": st.column_config.TextColumn("Category", width="small"),
+             "label": st.column_config.TextColumn("Label", width="medium"),
              "in_scope": st.column_config.CheckboxColumn("In scope", width="small")},
-            disabled=["id"], order=["id", "in_scope"],
+            disabled=["id", "label"], order=["id", "label", "in_scope"],
         )
 
     expected = []
@@ -235,8 +259,12 @@ def _describe(edit: dict) -> str:
     return " ".join(x for x in (edit["op"], target or "", detail) if x)
 
 
-def render_gate_card(gate, responder: str = "human") -> None:
-    """Draw the card, or the sent response once it was submitted."""
+def render_gate_card(gate, responder: str = "human", context: dict | None = None) -> None:
+    """Draw the card, or the sent response once it was submitted. context
+    (from the run's log, optional): "labels" {category id: {label, in_scope}}
+    for the scope chips, "previous" the criteria set approved before a plan
+    gate's proposal, for the criteria-change diff."""
+    context = context or {}
     shown_key, done_key = _state(gate, "shown_at"), _state(gate, "response")
     st.session_state.setdefault(shown_key, time.monotonic())
 
@@ -247,7 +275,7 @@ def render_gate_card(gate, responder: str = "human") -> None:
             st.success(f"Sent: {response.action}" + (f" with {len(response.edits)} edit(s)" if response.edits else ""))
             return None
 
-        result = _plan_tables(gate) if gate.kind == "plan" else _paper_set_tables(gate)
+        result = _plan_tables(gate, context) if gate.kind == "plan" else _paper_set_tables(gate, context)
 
         with st.expander("View as text"):
             st.code(gate.text, language=None, wrap_lines=True)
