@@ -1339,6 +1339,7 @@ to an old one. Until Dec 2, owners may adjust their "owner default" decisions
 | 8 Dec 2026 | `UserAborted` and the `user_aborted` event in `harness/channel.py` (below); `UserAborted`, and so the UI's `Stopped`, subclass `SessionStopped` | Ending a Streamlit session without `/done`, and a stop at an open gate (UI chat view) | Pending team review |
 | 9 Dec 2026 | Retrieval (below): citation chasing is its own step after the first screening pass, only on turns that ran searches; G2's expected-paper round matches papers already seen, with no search; the title-level screening rule (a title can justify an exclude, never an include); which status criterion a status exclusion cites | Building retrieval (Phase 1, task P1) | Pending team review |
 | 10 Dec 2026 | Scope (below): one rule for a category's scope, shared by the agent and the interface (`harness/scope.py`); a scope criterion in every version with categories, and out-of-scope papers excluded under it by a user decision. Also a `route` trajectory event and UTF-8 run files in `harness/recorder.py` | Orchestration (Phase 1, task P2): out-of-scope papers must be excludes to be listed as outside scope | Pending team review |
+| 10 Dec 2026 | Screener replies checked paper by paper (below): a reply that fails the schema is salvaged verdict by verdict, over-long quotes and rationales are trimmed and logged as `screener_fix`, and only failed papers are retried; screeners also see the venue | Recall (Phase 1, task P3 part A): one over-long quote voided a 19-paper resolve batch on dev1 | Pending team review |
 
 ### 2 Dec 2026: Contracts v1 clarifications
 
@@ -1554,6 +1555,24 @@ under what wasn't done this turn. In case 3, 9 papers would still be marked
 §4.5 says, the fit is measured again before the final runs if dev runs show
 the cap badly hurts the agent.
 
+**Full records also take unused search and chase calls (added 10 Dec 2026,
+pending team agreement).** In the dev1 Gemini run of 10 Dec, turn 2 used 28 of
+its 36 work calls while papers waited for full records: only status took
+unused calls, and status had little to check. So full records now get their
+share (13) plus whatever search and chase left unused that turn. Both run
+before full records, so that amount is known when resolve starts.
+- **Status keeps its own share:** search, chase and full records together stay
+  within their combined share (28), and status still takes whatever is left
+  at the end.
+- **The fit uses the same rule:** `harness/budget_fit.py` applies it, and
+  `design/budget_fit.md` is regenerated. No row changes. In the fake fit,
+  turn 1 uses all of the search and chase shares, and later turns never need
+  more than 13 records.
+- **The plan card's wording changed** to match: "full records: N, plus any
+  searches and citation lists left unused" (it said "up to N full records").
+  `design/samples/gate_plan.txt` and the plan gate in
+  `design/samples/gate_messages.json` changed in the same way (§3.7).
+
 ### 7 Dec 2026: Interface changes from the proposed-agent work
 
 **Status: pending team review** (`feat/agents-budget-fit`). These change
@@ -1740,3 +1759,27 @@ of us review it. No contract changes.
      `cost.json`, with `encoding="utf-8"` instead of the locale's default.
      These files already used `ensure_ascii=False`, so on a UTF-8 system the
      bytes are unchanged; the 15 stored baseline runs replay identically.
+
+### 10 Dec 2026: Screener replies checked paper by paper; the venue
+
+**Status: pending team review** (`feat/agents-steering`, part A). §4.2's
+rule, one retry and then `unsure`, now applies to each paper, not to the
+whole reply. The screener contracts are unchanged.
+
+1. **Paper by paper.** If a screening or resolve reply fails the schema, it is
+   parsed as plain JSON and each verdict is checked on its own. The valid ones
+   are kept. Only the papers that failed get the one retry, and they become
+   `unsure` if it fails again. Before this, one bad verdict sent the whole
+   batch to the fallback. In the dev1 Gemini run of 10 Dec, one 41-word quote
+   left 19 resolve papers `unsure`, 15 of them on the review's list of included
+   studies.
+2. **Trims.** Before that check, a quote over 40 words is cut to its first 40
+   words and a rationale over 25 words to its first 25. A prefix of a verbatim
+   quote is still verbatim, so the quote check still applies. Each trim is
+   logged as a `screener_fix` trajectory event (turn, node, screener, batch,
+   paper, what was trimmed), as `sim_gate_fix` is for gate notes. It is a new
+   recorder event (shared code, §10). No metric reads it.
+3. **The venue.** Screeners and `resolve` see each paper's venue, and its
+   authors and DOI once the full record is open, so criteria on the type of
+   publication can be checked. The venue isn't seen text, so an exclusion
+   based on it quotes the title (basis `title`).

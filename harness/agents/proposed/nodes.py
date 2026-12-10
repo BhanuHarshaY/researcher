@@ -22,6 +22,7 @@ import re
 import unicodedata
 
 from langgraph.types import interrupt
+from pydantic import ValidationError
 
 from harness.contracts import (
     ClaimCheckOutput, CriteriaVersion, Decision, GateResponse, OutlineVersion, PaperSetVersion, PaperView,
@@ -30,7 +31,10 @@ from harness.contracts import (
 from harness.contracts.gates import CoverageReport
 from harness.contracts.base import STATUS_FLAGS
 from harness.contracts.log import BudgetEvent, ErrorInfo, Message
-from harness.contracts.models import LEVEL_RANK, SeenText, cited_outside_set, text_at_basis
+from harness.contracts.base import word_count
+from harness.contracts.models import (
+    LEVEL_RANK, QUOTE_MAX_WORDS, RATIONALE_MAX_WORDS, ScreenerVerdict, SeenText, cited_outside_set, text_at_basis,
+)
 from harness.contracts.modules import ScreeningOutput
 from harness.llm import LLMSchemaError, LLMStopped
 from harness.tools.budgeted import BudgetExhausted
@@ -160,14 +164,21 @@ class Pipeline:
     def budget(self) -> dict:
         return self.agent.budget
 
+    def spare(self) -> int:
+        """Calls the search and chase shares left unused this turn (both run before full records)."""
+        split = self.budget["split"]
+        return sum(max(0, split[k] - self.tools.used_by(STEP_ACTOR[k])) for k in ("search", "chase"))
+
     def room(self, step: str) -> int:
         """Calls this step may still make this turn: its share of the split
-        (config/budget.yaml), within what the turn has left. Status takes
-        whatever is left, including what earlier steps didn't use."""
+        (config/budget.yaml), within what the turn has left. Full records also
+        take what search and chase left unused (OD2, 10 Dec); status keeps its
+        own share and takes whatever is left at the end."""
         avail = self.tools.available()
         if step == "status":
             return avail
-        return min(avail, self.budget["split"][step] - self.tools.used_by(STEP_ACTOR[step]))
+        share = self.budget["split"][step] + (self.spare() if step == "full_record" else 0)
+        return min(avail, share - self.tools.used_by(STEP_ACTOR[step]))
 
     def blocked(self, step: str) -> str | None:
         """None if the step may make a call; "budget" if the turn's budget is
@@ -669,9 +680,7 @@ class Pipeline:
         order = list(ids)
         if who == "C":
             random.Random(f"{batch_id}-C").shuffle(order)
-        cands = [{"id": p, "seen_level": papers[p]["seen_level"], "title": papers[p]["title"],
-                  "year": papers[p].get("year"), "snippet": papers[p]["seen_text"].get("snippet"),
-                  "abstract": papers[p]["seen_text"].get("abstract")} for p in order]
+        cands = [self.candidate(p, papers[p]) for p in order]
         ids_c = {c["id"] for c in crit["criteria"]} | {k["id"] for k in crit["categories"]}
         scope_crit = self.scope_criterion(crit)
         out_of_scope = {k for k, v in {**{k["id"]: k["in_scope"] for k in crit["categories"]},
@@ -679,12 +688,13 @@ class Pipeline:
         data = {"batch_id": batch_id, "screener": who, "criteria": {k: crit[k] for k in ("version", "criteria", "categories")},
                 "candidates": cands}
 
-        def check(out):
+        def check(verdicts, want):
+            """Code checks per verdict; returns {paper_id: problem} (a paper with no verdict counts too)."""
             errs = {}
-            for v in out.decisions:
+            for v in verdicts:
                 pid = v.paper_id
-                if pid not in ids:
-                    errs[pid] = f"{pid} isn't in this batch"
+                if pid not in want:
+                    errs[pid] = f"{pid} isn't one of the papers asked for"
                 elif v.criterion_id and v.criterion_id not in ids_c or v.category_id and v.category_id not in ids_c:
                     errs[pid] = f"{pid}: unknown criterion or category id"
                 elif not self.quote_ok(v.quote, papers[pid], v.basis):
@@ -698,27 +708,30 @@ class Pipeline:
                 elif v.verdict == "include" and papers[pid]["seen_level"] == "title":
                     # Title-level rule (§4.1 vs §4.2): a title can justify an exclude, never an include.
                     errs[pid] = f"{pid} was seen only at title level: exclude it or leave it unsure, never include"
-            for pid in ids:
-                if pid not in {v.paper_id for v in out.decisions}:
+            for pid in want:
+                if pid not in {v.paper_id for v in verdicts}:
                     errs[pid] = f"{pid}: no verdict"
-            if out.batch_id != batch_id or out.screener != who:
-                errs["*"] = "wrong batch_id or screener"
             return errs
 
-        messages, good, last_errs = self.first_message(data), {}, {}
+        # Paper by paper (P3): a reply that fails the schema is salvaged verdict by verdict; valid verdicts are kept
+        # and only the failed papers get the one retry, then become unsure.
+        messages, good, last_errs, want = self.first_message(data), {}, {}, list(ids)
         for attempt in (1, 2):
-            parsed, text, errors = self._complete(s, node, messages, ScreeningOutput)
-            if parsed is None:
-                last_errs = {"*": errors[0]}
-            else:
-                last_errs = check(parsed)
-                for v in parsed.decisions:
-                    if v.paper_id in ids and v.paper_id not in last_errs and v.paper_id not in good:
-                        good[v.paper_id] = v.model_dump(mode="json")
-            if all(p in good for p in ids):
+            verdicts, text, schema_errs = self._screen_reply(s, node, messages, who, batch_id)
+            last_errs = {**check(verdicts, want), **schema_errs}
+            for v in verdicts:
+                if v.paper_id in want and v.paper_id not in last_errs and v.paper_id not in good:
+                    good[v.paper_id] = v.model_dump(mode="json")
+            want = [p for p in want if p not in good]
+            if not want:
                 return good
             if attempt == 1:
-                messages = self.retry_messages(messages, text, list(last_errs.values()))
+                problems = [e for k, e in last_errs.items() if k in want or k == "*"]
+                messages = messages + [
+                    {"role": "assistant", "content": text or "(no valid output)"},
+                    {"role": "user", "content": "These verdicts aren't valid: " + "; ".join(problems[:8])
+                     + f". Give verdicts again only for these papers, in the same format (batch_id {batch_id}, "
+                     f"screener {who}): " + ", ".join(want) + "."}]
         missing = [p for p in ids if p not in good]
         self.fallback_logged(s, node, [f"screener {who}: " + e for e in last_errs.values()] or ["no valid verdicts"])
         for pid in missing:
@@ -726,6 +739,55 @@ class Pipeline:
                                                 "Screener reply failed the checks twice; left unsure."),
                          "fallback": True}
         return good
+
+    def _screen_reply(self, s, node, messages, who, batch_id):
+        """One screener call: (verdicts, reply text, {paper_id or "*": schema problem}). A reply that fails the
+        schema is parsed as plain JSON and each verdict validated on its own, after trimming a quote over 40 words
+        and a rationale over 25 to their first words (a prefix of a verbatim quote is still verbatim, so the quote
+        check still applies). Each trim is logged as a screener_fix event."""
+        parsed, text, errors = self._complete(s, node, messages, ScreeningOutput)
+        if parsed is not None and not errors:
+            batch = {} if (parsed.batch_id, parsed.screener) == (batch_id, who) else {"*": "wrong batch_id or screener"}
+            return list(parsed.decisions), text, batch
+        try:
+            raw = json.loads(re.sub(r"^```(?:json)?\s*|\s*```$", "", (text or "").strip()))
+            decisions = raw["decisions"] if isinstance(raw, dict) and isinstance(raw.get("decisions"), list) else None
+        except (ValueError, TypeError):
+            decisions = None
+        if decisions is None:
+            return [], text, {"*": errors[0] if errors else "the reply isn't valid JSON"}
+        out, errs = [], {}
+        if (raw.get("batch_id"), raw.get("screener")) != (batch_id, who):
+            errs["*"] = "wrong batch_id or screener"
+        for d in decisions:
+            if not isinstance(d, dict):
+                continue
+            d, trimmed = dict(d), []
+            for field, limit in (("quote", QUOTE_MAX_WORDS), ("rationale", RATIONALE_MAX_WORDS)):
+                if isinstance(d.get(field), str) and word_count(d[field]) > limit:
+                    d[field] = " ".join(d[field].split()[:limit])
+                    trimmed.append(field)
+            pid = str(d.get("paper_id"))
+            if trimmed:
+                self.recorder.event("screener_fix", turn=s["turn"], node=node, screener=who, batch_id=batch_id,
+                                    paper_id=pid, fix="trimmed " + " and ".join(trimmed))
+            try:
+                out.append(ScreenerVerdict.model_validate(d))
+            except ValidationError as e:
+                errs[pid] = f"{pid}: {e.errors()[0]['msg']}"
+        return out, text, errs
+
+    @staticmethod
+    def candidate(pid: str, paper: dict) -> dict:
+        """What a screener sees of one paper: the text at its seen level, plus the venue (search results and full
+        records give it), and the authors and DOI when a full record gave them. The venue lets publication-type
+        criteria be judged; it isn't seen text, so a quote never comes from it."""
+        c = {"id": pid, "seen_level": paper["seen_level"], "title": paper["title"], "year": paper.get("year"),
+             "venue": paper.get("venue"), "snippet": paper["seen_text"].get("snippet"),
+             "abstract": paper["seen_text"].get("abstract")}
+        if paper["seen_level"] == "full":
+            c.update(authors=paper.get("authors") or [], doi=paper.get("doi"))
+        return c
 
     def _screen_ids(self, s, ids, crit, decisions, papers, batch_prefix, node="screen"):
         version = crit["version"]

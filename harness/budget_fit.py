@@ -26,7 +26,9 @@ The planned steps per turn (§4.1):
    for the top citations_for_top; new ids are screened at title level;
 4. expected-paper check: ids cited by >= expected_paper_min_citers included
    papers (no calls of its own; those ids are screened at title level);
-5. full records: get_paper for forwarded title-only papers and the splits;
+5. full records: get_paper for forwarded title-only papers and the splits,
+   within the full-record share plus whatever search and chase left unused
+   this turn (OD2, 10 Dec);
 6. status: the notice sweep, one title search per preprint-like included
    paper (once per paper, never repeated), then get_citations per included
    paper while the budget lasts.
@@ -169,7 +171,10 @@ class Fit:
         avail = self.tools.available()
         if step == "status":                 # the status checks take whatever is left (§4.1)
             return avail
-        return min(avail, self.split[step] - self.tools.used_by(ACTOR[step]))
+        share = self.split[step]
+        if step == "full_record":            # plus the calls search and chase left unused this turn (as the agent)
+            share += sum(max(0, self.split[k] - self.tools.used_by(ACTOR[k])) for k in ("search", "chase"))
+        return min(avail, share - self.tools.used_by(ACTOR[step]))
 
     def call(self, step, name, args):
         if self.room(step) <= 0:
@@ -342,8 +347,9 @@ def markdown(results: dict, budget: dict) -> str:
              f"design/budget_fit.md`. Cap {budget['cap']} per user turn, reserve "
              f"{budget['reserve']}, so {budget['cap'] - budget['reserve']} calls for the work. Split in "
              f"`config/budget.yaml`: search {sp['search']}, chase {sp['chase']}, full records {sp['full_record']}, "
-             f"status {sp['status']} (status also gets whatever the earlier steps left unused). The full-record "
-             f"share is provisional: it rests on the fake screener and is set again once real screening runs.", "",
+             f"status {sp['status']}. Full records also get the calls search and chase left unused this turn, and "
+             f"status gets whatever is left at the end. The full-record share is provisional: it rests on the fake "
+             f"screener and is set again once real screening runs.", "",
              "Every turn starts from the state the capped run reaches, so what earlier turns left undone (such as "
              "included papers not yet checked one by one) carries over. \"Needed\" is the turn run with no cap from "
              "that state; \"Used\" is the same turn under the split.", "",
