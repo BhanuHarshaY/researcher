@@ -20,7 +20,8 @@ from harness.ui.session import Stopped, StreamlitUser, UISession, turn_activity
 FAKE = resolve_models(dict(load_models(), provider="fake"))
 WHY = 'Why didn\'t you include "The testing effect in college classrooms: a meta-analysis"?'
 ANSWERS = {"participant_id": "P-é01", "nasa_tlx": {"mental_demand": 40, "effort": None},
-           "likert": {1: 6, 6: 2, 8: None}}
+           "likert": {1: 6, 6: 2, 8: None}, "skipped": ["likert_8", "effort"],
+           "addendum": {"choice": "session_1", "reason": "Gates let me check the set.", "skipped": []}}
 
 
 def run_files(item):
@@ -73,7 +74,7 @@ class TestFakeSession(unittest.TestCase):
     def test_proposed_agent_end_to_end(self):
         with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as d, \
                 mock.patch.object(run, "RUNS_DIR", Path(d)):
-            session = UISession("_toy", "proposed", FAKE).start()
+            session = UISession("_toy", "proposed", FAKE, study_session=2).start()
             seen, agent_turns = [], 0
             while True:
                 item = next_item(session)
@@ -94,6 +95,7 @@ class TestFakeSession(unittest.TestCase):
                     agent_turns += 1
                     session.user.send(WHY if agent_turns == 1 else "/done")
                 elif item["kind"] == "survey":
+                    self.assertEqual(item["study_session"], 2)
                     session.survey_inbox.put(ANSWERS)
                 elif item["kind"] == "finished":
                     break
@@ -109,6 +111,7 @@ class TestFakeSession(unittest.TestCase):
             config = json.loads((run_dir / "config.json").read_text())
             survey = json.loads((run_dir / "survey.json").read_text(encoding="utf-8"))
             notes = (run_dir / "interview_notes.md").read_text(encoding="utf-8")
+            addendum = json.loads((run_dir / "addendum.json").read_text(encoding="utf-8"))
             self.assertTrue((run_dir / "cost.json").exists())
 
         self.assertEqual((survey["participant_id"], survey["completed"]), ("P-é01", True))
@@ -117,6 +120,10 @@ class TestFakeSession(unittest.TestCase):
         self.assertEqual([x["response"] for x in survey["likert"]][:2], [6, None])
         self.assertEqual(survey["scores"]["item6_reversed"], 6)
         self.assertIn("P-é01", notes)
+        self.assertEqual(survey["skipped"], ["effort", "likert_8"])       # in question order
+        self.assertEqual((addendum["participant_id"], addendum["choice"], addendum["preferred_agent"]),
+                         ("P-é01", "session_1", "baseline"))
+        self.assertEqual((addendum["agent"], addendum["case"]), ("proposed", "_toy"))
 
         self.assertEqual((config["mode"], config["agent"], config["provider"]), ("human", "proposed", "fake"))
         responses = [e for e in traj if e["type"] == "gate_response"]
@@ -207,7 +214,7 @@ class TestFakeSession(unittest.TestCase):
 class TestSurveyForm(unittest.TestCase):
     def test_every_question_needs_an_answer_or_skip(self):
         from harness.survey.survey import LIKERT, NASA_TLX
-        from harness.ui.chat import SKIP, survey_answers
+        from harness.ui.survey_form import SKIP, survey_answers
         tlx = {k: None for k, *_ in NASA_TLX}
         likert = {n: None for n, *_ in LIKERT}
         answers, missing = survey_answers(" ", tlx, likert)
@@ -220,6 +227,22 @@ class TestSurveyForm(unittest.TestCase):
         self.assertEqual(answers["participant_id"], "P07")
         self.assertEqual((answers["nasa_tlx"]["effort"], answers["nasa_tlx"]["mental_demand"]), (55, None))
         self.assertEqual((answers["likert"][1], answers["likert"][6]), (4, None))
+        self.assertEqual(answers["skipped"], [k for k, *_ in NASA_TLX if k != "effort"] + ["likert_6"])
+        self.assertNotIn("addendum", answers)
+
+    def test_addendum_needs_choice_and_reason_or_skips(self):
+        from harness.survey.survey import LIKERT, NASA_TLX
+        from harness.ui.survey_form import CHOICE_LABELS, SKIP, survey_answers
+        tlx = {k: 50 for k, *_ in NASA_TLX}
+        likert = {n: 4 for n, *_ in LIKERT}
+        _, missing = survey_answers("P1", tlx, likert, {"choice": None, "reason": " ", "skip_reason": False})
+        self.assertEqual(missing, ["Comparison", "Comparison: why"])
+        answers, missing = survey_answers("P1", tlx, likert,
+                                          {"choice": CHOICE_LABELS[1], "reason": " Clearer. ", "skip_reason": False})
+        self.assertEqual(answers["addendum"], {"choice": "session_2", "reason": "Clearer.", "skipped": []})
+        answers, _ = survey_answers("P1", tlx, likert, {"choice": SKIP, "reason": "", "skip_reason": True})
+        self.assertEqual(answers["addendum"], {"choice": None, "reason": None, "skipped": ["choice", "reason"]})
+        self.assertEqual(answers["skipped"], [])
 
 if __name__ == "__main__":
     unittest.main()

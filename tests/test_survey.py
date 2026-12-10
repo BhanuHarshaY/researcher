@@ -29,6 +29,7 @@ class TestSurvey(unittest.TestCase):
         self.assertEqual(r["scores"], {"raw_tlx": 30.0, "controllability": 6.0, "trust": 3.0,
                                        "over_reliance": 3, "item6_reversed": 5, "engagement": 1})
         self.assertTrue(r["likert"][5]["reverse_coded"])
+        self.assertEqual(r["skipped"], ["likert_3"])
 
     def test_eof_saves_partial(self):
         r = self.run_with("P02\n50\n")
@@ -36,6 +37,7 @@ class TestSurvey(unittest.TestCase):
         self.assertEqual(r["nasa_tlx"]["mental_demand"], 50)
         self.assertIsNone(r["nasa_tlx"]["temporal_demand"])
         self.assertIsNone(r["scores"]["controllability"])
+        self.assertEqual(r["skipped"], [])                                # not reached is not skipped
 
     def test_interview_template(self):
         with tempfile.TemporaryDirectory() as tmp:
@@ -53,6 +55,29 @@ class TestSurvey(unittest.TestCase):
             self.assertIn(f"{n}. {text}", doc)
         for i, q in enumerate(survey.INTERVIEW, 1):
             self.assertIn(f"{i}. {q}", doc)
+
+
+class TestAddendum(unittest.TestCase):
+    def test_preferred_agent_and_file(self):
+        from harness.survey import addendum
+        with tempfile.TemporaryDirectory() as tmp:
+            r = addendum.save_addendum(tmp, "P02", {"case": "case2_related_work", "agent": "baseline"},
+                                       "session_1", "  ", ["reason"])
+            saved = json.loads((Path(tmp) / "addendum.json").read_text(encoding="utf-8"))
+        self.assertEqual(saved, r)
+        self.assertEqual((r["preferred_agent"], r["reason"], r["skipped"]), ("proposed", None, ["reason"]))
+        self.assertEqual(addendum.preferred_agent("session_2", "baseline"), "baseline")
+        self.assertIsNone(addendum.preferred_agent("no_preference", "proposed"))
+        with tempfile.TemporaryDirectory() as tmp, self.assertRaises(ValueError):
+            addendum.save_addendum(tmp, "P02", {}, "first", None)
+
+    def test_question_matches_study_addendum_doc(self):
+        from harness.survey import addendum
+        doc = (REPO_ROOT / "shared" / "study_addendum.md").read_text(encoding="utf-8")
+        self.assertIn(f"> {addendum.QUESTION}", doc)
+        self.assertIn(f"> {addendum.REASON}", doc)
+        for _v, label in addendum.CHOICES:
+            self.assertIn(f"- {label}", doc)
 
 
 if __name__ == "__main__":

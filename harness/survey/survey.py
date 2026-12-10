@@ -90,6 +90,7 @@ def run_survey(run_dir: str | Path, inp=None, out=None) -> dict:
     tlx: dict[str, int | None] = {k: None for k, *_ in NASA_TLX}
     likert: dict[int, int | None] = {n: None for n, *_ in LIKERT}
     participant_id, completed = None, False
+    skipped: list[str] = []
 
     print(f"\n{RULE}\nPOST-SESSION SURVEY (about 3 minutes). Type s to skip any question.\n{RULE}",
           file=out, flush=True)
@@ -103,27 +104,40 @@ def run_survey(run_dir: str | Path, inp=None, out=None) -> dict:
         print("\nPart 1 of 2. Rate each from 0 to 100.", file=out, flush=True)
         for key, label, q, lo, hi in NASA_TLX:
             tlx[key] = _ask_int(f"\n{label}: {q}\n  (0 = {lo}, 100 = {hi}) >", 0, 100, inp, out)
+            if tlx[key] is None:
+                skipped.append(key)
 
         print("\nPart 2 of 2. How much do you agree? 1 = strongly disagree, 4 = neutral, "
               "7 = strongly agree.", file=out, flush=True)
         for n, _c, text, _r in LIKERT:
             likert[n] = _ask_int(f"\n{n}. {text}\n  (1-7) >", LIKERT_MIN, LIKERT_MAX, inp, out)
+            if likert[n] is None:
+                skipped.append(likert_key(n))
         completed = True
     except _EOF:
         print("\n[Input ended; remaining answers saved as null.]", file=out, flush=True)
 
-    result = save_survey(run_dir, participant_id, tlx, likert, completed)
+    result = save_survey(run_dir, participant_id, tlx, likert, completed, skipped)
     print(f"\nThank you. Survey saved. The interviewer will now ask a few short questions.\n{RULE}",
           file=out, flush=True)
     return result
 
 
+def likert_key(n: int) -> str:
+    """How a skipped Likert item is named in survey.json's "skipped" list."""
+    return f"likert_{n}"
+
+
 def save_survey(run_dir: str | Path, participant_id: str | None, tlx: dict, likert: dict,
-                completed: bool) -> dict:
+                completed: bool, skipped: list[str] | None = None) -> dict:
     """Write survey.json. Used by the terminal survey and the Streamlit form,
-    so both write the same file. Missing or skipped answers are None."""
+    so both write the same file. Missing or skipped answers are None;
+    "skipped" lists the questions the participant chose to skip (OD16): TLX
+    keys and likert_<n>. A None answer not in it was never reached."""
     tlx = {k: tlx.get(k) for k, *_ in NASA_TLX}
     likert = {n: likert.get(n) for n, *_ in LIKERT}
+    order = [k for k, *_ in NASA_TLX] + [likert_key(n) for n, *_ in LIKERT]
+    skipped = [k for k in order if k in set(skipped or [])]
     result = {
         "participant_id": participant_id,
         "completed": completed,
@@ -135,6 +149,7 @@ def save_survey(run_dir: str | Path, participant_id: str | None, tlx: dict, like
             for n, c, text, r in LIKERT
         ],
         "likert_scale": "1 = strongly disagree, 4 = neutral, 7 = strongly agree",
+        "skipped": skipped,
         "scores": score_survey(tlx, likert),
     }
     with open(Path(run_dir) / "survey.json", "w", encoding="utf-8") as f:

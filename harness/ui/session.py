@@ -122,11 +122,12 @@ class UISession:
 
     def __init__(self, case_name: str, agent_name: str, models: dict, run_session=None,
                  survey_timeout_s: float | None = SURVEY_TIMEOUT_S,
-                 idle_timeout_s: float | None = IDLE_TIMEOUT_S):
+                 idle_timeout_s: float | None = IDLE_TIMEOUT_S, study_session: int | None = None):
         if run_session is None:
             from ..run import run_session
         from ..run import load_case
         self.case_name, self.agent_name, self.models = case_name, agent_name, models
+        self.study_session = study_session   # 1 or 2 in the user study (§8); 2 adds the addendum question
         self.case = load_case(case_name)
         self.user = StreamlitUser(self.case["spec"], idle_timeout_s=idle_timeout_s)
         self.activity: deque = deque(maxlen=500)
@@ -168,12 +169,16 @@ class UISession:
     def _survey(self, run_dir, config) -> None:
         """run_session calls this after a session that ended with /done or the
         turn cap. The page shows the survey form and puts the answers on
-        survey_inbox: a dict with participant_id, nasa_tlx {key: 0-100 or None}
-        and likert {item: 1-7 or None}, or None (stopped). survey.json and
-        interview_notes.md are always written, and this never raises, so
-        run_session goes on to write cost.json."""
+        survey_inbox: a dict with participant_id, nasa_tlx {key: 0-100 or None},
+        likert {item: 1-7 or None}, skipped [question keys] and, in study
+        session 2, addendum {choice, reason, skipped}; or None (stopped).
+        survey.json and interview_notes.md are always written (addendum.json
+        when answered), and this never raises, so run_session goes on to
+        write cost.json."""
+        from ..survey.addendum import save_addendum
         from ..survey.survey import save_survey, write_interview_template
-        self.user.outbox.put({"kind": "survey", "run_dir": str(run_dir), "config": config})
+        self.user.outbox.put({"kind": "survey", "run_dir": str(run_dir), "config": config,
+                              "study_session": self.study_session})
         try:
             answers = self.survey_inbox.get(timeout=self.survey_timeout_s)
             self.survey_status = "completed" if answers else "not_completed"
@@ -183,9 +188,15 @@ class UISession:
         pid = answers.get("participant_id")
         try:
             save_survey(run_dir, pid, answers.get("nasa_tlx", {}), answers.get("likert", {}),
-                        completed=bool(answers))
+                        completed=bool(answers), skipped=answers.get("skipped"))
         except Exception as e:  # never lose cost.json over the survey
             print(f"survey not saved ({type(e).__name__}: {e})", file=sys.stderr)
+        if answers.get("addendum") is not None:
+            add = answers["addendum"]
+            try:
+                save_addendum(run_dir, pid, config, add.get("choice"), add.get("reason"), add.get("skipped"))
+            except Exception as e:
+                print(f"addendum not saved ({type(e).__name__}: {e})", file=sys.stderr)
         try:
             write_interview_template(run_dir, config, pid)
         except Exception as e:
