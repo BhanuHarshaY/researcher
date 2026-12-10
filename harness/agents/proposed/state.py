@@ -19,6 +19,9 @@ class State(TypedDict, total=False):
     coverage: dict | None         # CoverageReport
     claims: list[dict]            # Claim
     chased: dict[str, list[str]]  # seed -> reference ids fetched
+    citing: dict[str, list[str]]  # seed -> citing ids fetched by the chase (get_citations)
+    expected_named: list[dict]    # papers the user named at G2 (expect_paper values), matched by coverage
+    preprint_pending: dict[str, str]  # preprint -> possible journal version whose authors aren't compared yet
     scope: dict[str, bool]        # category id -> in scope (G2 set_scope edits)
     sweeps_run: list[str]         # notice-sweep queries already run (never repeated)
     notices: list[dict]           # notices those sweeps found: {id, title}
@@ -54,7 +57,8 @@ class State(TypedDict, total=False):
 def initial_state() -> dict[str, Any]:
     return {"criteria": [], "active_version": None, "queries": [], "papers": {}, "decisions": [],
             "status": {}, "paper_sets": [], "outlines": [], "coverage": None, "claims": [], "chased": {},
-            "scope": {}, "sweeps_run": [], "notices": [], "preprint_checked": [], "messages": []}
+            "citing": {}, "expected_named": [], "preprint_pending": {}, "scope": {}, "sweeps_run": [], "notices": [],
+            "preprint_checked": [], "messages": []}
 
 
 def turn_input(turn: int, message: str) -> dict[str, Any]:

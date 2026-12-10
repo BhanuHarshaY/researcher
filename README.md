@@ -113,6 +113,15 @@ answers (free, no API calls):
 docker compose run --rm -e ANTHROPIC_API_KEY= harness sh -c 'python -m harness.metrics.replay runs/case1_systematic_review/baseline/sim/2026*'
 ```
 
+Check that a proposed-agent run's searches reproduce (free, mock search only):
+it checks the corpus sha256 against `config.json`, re-executes every tool call
+in the run's `log.jsonl` and compares the ids and sha256 with the logged
+results. It exits non-zero on any mismatch.
+
+```bash
+docker compose run --rm harness python -m harness.snapshot runs/<case>/proposed/<mode>/<run>
+```
+
 ## What a run produces
 
 Each run writes `runs/<case>/<agent>/<mode>/<UTC timestamp>_<n>/`:

@@ -1337,6 +1337,7 @@ to an old one. Until Dec 2, owners may adjust their "owner default" decisions
 | 7 Dec 2026 | OD2: budget-fit results and split (pending team agreement; below). The cap stays at 40; `config/budget.yaml` splits the 36 work calls as search 10, chase 5, full records 13 (provisional), status 8 (plus calls the other steps leave unused), with a reserve of 4 | Phase 1 task 1: the fit measurement §4.5 asks for | Pending team agreement |
 | 7 Dec 2026 | Interface changes from the proposed-agent work (below): `Agent.close()` and the `try/finally` in `run_conversation`; the `SessionStopped` class and the `session_stopped` event; `budget_plan` in `config.json` | Run endings, gate stops and the budget fit (Phase 1) | Pending team review |
 | 8 Dec 2026 | `UserAborted` and the `user_aborted` event in `harness/channel.py` (below); `UserAborted`, and so the UI's `Stopped`, subclass `SessionStopped` | Ending a Streamlit session without `/done`, and a stop at an open gate (UI chat view) | Pending team review |
+| 9 Dec 2026 | Retrieval (below): citation chasing is its own step after the first screening pass, only on turns that ran searches; G2's expected-paper round matches papers already seen, with no search; the title-level screening rule (a title can justify an exclude, never an include); which status criterion a status exclusion cites | Building retrieval (Phase 1, task P1) | Pending team review |
 
 ### 2 Dec 2026: Contracts v1 clarifications
 
@@ -1605,3 +1606,71 @@ the shared channel (§3.1), so all three of us review it.
    `UserAborted` at once, so the run ends with `user_aborted`. A stop between
    turns gives `user_aborted` only. Other users are unaffected: the sim user
    and the terminal user never raise either class.
+
+### 9 Dec 2026: Retrieval: chasing after screening, expected papers, the title-level rule, status criteria
+
+**Status: pending team review** (`feat/agents-retrieval`). §4.1, §4.2 and the
+§2.1 diagram and §2.2 table don't fully agree on these points; the code
+follows the choices below. §2.1–§2.2 and §4.1–§4.2 text is unchanged.
+
+1. **Citation chasing is its own step after the first screening pass,** as
+   §4.1 says. The §2.1 diagram and the §2.2 table showed it inside `retrieve`.
+   The graph now runs `retrieve` (the approved queries) → `screen` → `chase`
+   → `resolve`, once per turn and only on turns that ran searches, so a
+   re-screen-only turn makes no chase calls.
+   - **Seeds:** the included papers not chased yet, ranked with no calls: by
+     how many included papers cite them in the reference lists already
+     fetched, then `n_citations` from a full record, then how many of the
+     turn's queries returned them, then their best search rank. On turn 1 no
+     reference list is fetched yet, so the first key is 0 for every paper.
+   - **Numbers** come from `config/budget.yaml` (`max_seeds` 4,
+     `citations_for_top` 1), as in the OD2 entry, not §4.1's 4–6 and top 2.
+   - **Screening:** the new ids arrive title-only and are screened through the
+     same entry point as every other paper; unsures go to `resolve`. The status
+     step reuses a seed's citing list instead of calling `get_citations` again.
+2. **An expected paper named at G2 is matched against the papers already
+   seen; no search is run.** Round 2 of G2 goes back to `coverage`, not to
+   `retrieve` as the §2.1 diagram shows. Each name gets a
+   `coverage.expected_papers` entry with the paper id and its verdict
+   (`not_screened` if seen but undecided, `not_found` if nothing matches) and
+   is shown in round 2's text. The matching rule:
+   - an exact title (case and spacing ignored);
+   - else a title that contains the name, or that the name contains;
+   - else the title containing the most of the name's words, if it holds at
+     least 80% of them (common words such as "the" and "of" ignored), with
+     ties broken by title-word Jaccard.
+
+   Looking a named paper up by search stays a §4.1 stretch item. A name given
+   in the last round is matched too, but only listed under what's left.
+3. **The title-level rule.** §4.1 screens chased papers at title level, and
+   §4.2 says a title-only candidate never gets a final verdict without a
+   snippet or the full record. This settles the gap: **a title can justify an
+   exclude, never an include.**
+   - The screen prompt says so: a title-only candidate is excluded or left
+     unsure.
+   - The screener check treats an include on a title-only paper as an error:
+     one retry, then unsure, as with other check failures.
+   - The combiner never overrides a unanimous vote (the contract rule "a
+     unanimous vote is final"). A unanimous exclude from the title stands;
+     unsures go to `resolve`.
+   - A unanimous include in an out-of-scope category is also recorded as it
+     is; regrouping by scope comes in P2. The combiner used to force both
+     cases to unsure, which broke the contract rule and stopped a turn.
+4. **Which status criterion a status exclusion cites.** §4.1 says a notice
+   found means exclusion "under a status criterion if there is one". A version
+   can have several status criteria (dev1's v2 from Gemini has "Peer-reviewed
+   journal articles", "Theses, reports, working papers or reviews" and
+   "Retracted articles"), and the code used to take the first exclude one,
+   which cited the theses criterion for a retraction. Now the criterion is
+   chosen by what was found:
+   - **a notice** (retraction, withdrawal, expression of concern): a status
+     criterion whose text mentions retraction, withdrawal or concern;
+   - **a superseded preprint:** one that mentions preprints, peer review, or
+     journal or published versions.
+
+   Exclude criteria come first, then include ones: an exclusion may cite an
+   include criterion the paper fails, as screeners' exclusions do, and the
+   contract allows it. **If none matches, the paper isn't excluded:** it is kept
+   with its visible flag, as when there is no status criterion, and the
+   researcher can move it at G2. One helper makes this choice everywhere,
+   including for status results carried over from earlier turns.

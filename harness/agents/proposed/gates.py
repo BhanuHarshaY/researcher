@@ -140,9 +140,10 @@ def paper_group(decision: dict, status: dict | None, scope: dict[str, bool]) -> 
     return "excluded" if in_scope else "out_of_scope"
 
 
-def found_by(pid: str, queries: list[dict], chased: dict[str, list[str]]) -> list[str]:
+def found_by(pid: str, queries: list[dict], chased: dict[str, list[str]], citing: dict | None = None) -> list[str]:
     out = [q["id"] for q in queries if q.get("result") and pid in q["result"]["ids"]]
-    return out + [f"references:{seed}" for seed, refs in chased.items() if pid in refs]
+    out += [f"references:{seed}" for seed, refs in chased.items() if pid in refs]
+    return out + [f"citations:{seed}" for seed, ids in (citing or {}).items() if pid in ids]
 
 
 def votes_for(decisions: list[dict], pid: str, version: int) -> dict | None:
@@ -154,7 +155,7 @@ def votes_for(decisions: list[dict], pid: str, version: int) -> dict | None:
 
 def paper_set_gate(turn: int, rnd: int, version: int, criteria: dict, papers: dict, decisions: list[dict],
                    status: dict, outline: dict, coverage: dict, budget: dict, queries: list[dict],
-                   chased: dict, scope: dict) -> PaperSetGate:
+                   chased: dict, scope: dict, citing: dict | None = None) -> PaperSetGate:
     latest = latest_decisions(decisions, version)
     scope = {**{k["id"]: k["in_scope"] for k in criteria["categories"]}, **scope}
     section_of = {p: s["section_id"] for s in outline["sections"] for p in s["papers"]}
@@ -185,7 +186,7 @@ def paper_set_gate(turn: int, rnd: int, version: int, criteria: dict, papers: di
                       "group": group, "verdict": d["verdict"], "criterion_id": d.get("criterion_id"),
                       "quote": d.get("quote"), "basis": d.get("basis"), "category_id": d.get("category_id"),
                       "status": status_obj, "votes": votes_for(decisions, pid, version), "decided_by": decided_by,
-                      "found_by": found_by(pid, queries, chased),
+                      "found_by": found_by(pid, queries, chased, citing),
                       "section_id": section_of.get(pid) if d["verdict"] == "include" else None})
         label = f"{n:>2}. [{pid}] {short_title(p['title'])} ({p.get('year')})"
         if group == "included":
@@ -208,7 +209,9 @@ def paper_set_gate(turn: int, rnd: int, version: int, criteria: dict, papers: di
     title = (f"Approve the paper set and outline for criteria v{version}: {len(inc)} included, {excl} not included, "
              f"{len(outline['sections'])} section{'s' if len(outline['sections']) != 1 else ''}")
     cov = coverage
-    cov_line = (f"Coverage: {len(cov['queries'])} searches, {sum(q['truncated'] for q in cov['queries'])} truncated; "
+    truncated = [q["id"] for q in cov["queries"] if q["truncated"]]
+    trunc = f"{len(truncated)} truncated ({', '.join(truncated)})" if truncated else "none truncated"
+    cov_line = (f"Coverage: {len(cov['queries'])} searches, {trunc}; "
                 f"{sum(cov['seen'].values())} papers seen ({cov['seen']['full']} full records, "
                 f"{cov['seen']['snippet']} snippets, {cov['seen']['title']} titles only); citations followed from "
                 f"{len(cov['chase']['references_of'])} papers. Status: {len(cov['status']['checked'])} checked one by "
@@ -216,7 +219,7 @@ def paper_set_gate(turn: int, rnd: int, version: int, criteria: dict, papers: di
     text = "\n".join([
         title, f"On approve: I write the review from the {len(inc)} included papers only, following the outline below.",
         *lines, f"Outline ({len(outline['sections'])} section{'s' if len(outline['sections']) != 1 else ''}; "
-                f"{len(nd)} not discussed)", *sec_lines, cov_line,
+                f"{len(nd)} not discussed)", *sec_lines, cov_line, *expected_line(cov),
         "Reply: approve, or edit (move a paper, name a paper you expected, change a category's scope, or change the "
         "outline: add, rename, remove or reorder sections, or move a paper to another section or to \"not discussed\")."])
     return PaperSetGate(
@@ -226,6 +229,16 @@ def paper_set_gate(turn: int, rnd: int, version: int, criteria: dict, papers: di
         edit_ops=["move", "expect_paper", "set_scope", "add_section", "rename_section", "remove_section",
                   "reorder_sections", "assign_section"],
         budget={"cap": budget["cap"], "used": budget["used"], "planned": budget["used"]})
+
+
+def expected_line(coverage: dict) -> list[str]:
+    """One line for the papers the user named (coverage.expected_papers), or none."""
+    shown = []
+    for x in coverage.get("expected_papers") or []:
+        what = ("not found among the papers seen" if x["verdict"] == "not_found" else
+                f"{x['paper_id']}, {x['verdict'].replace('_', ' ')}")
+        shown.append(f"\"{words(x['named'], 12)}\": {what}")
+    return ["Papers you named: " + "; ".join(shown) + "."] if shown else []
 
 
 def apply_outline_edits(outline: dict, edits: list[dict], included: set[str]) -> dict:

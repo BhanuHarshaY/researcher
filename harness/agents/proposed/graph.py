@@ -1,4 +1,10 @@
-"""The LangGraph StateGraph and the turn routing (DESIGN.md §2.1, §2.6)."""
+"""The LangGraph StateGraph and the turn routing (DESIGN.md §2.1, §2.6).
+
+Retrieval runs retrieve (the approved queries) → screen → chase (citations
+from the included papers, then the new ids screened) → resolve, once per
+turn (§4.1: chasing starts after the first screening pass). A paper named at
+G2 (expect_paper) is matched against the papers already seen, with no new
+search: round 2 goes back to coverage, not to retrieve."""
 from __future__ import annotations
 
 from langgraph.graph import END, START, StateGraph
@@ -6,7 +12,7 @@ from langgraph.graph import END, START, StateGraph
 from .gates import latest_decisions
 from .state import State
 
-NODES = ["intake", "criteria", "steer", "plan_queries", "gate_plan", "retrieve", "screen", "resolve", "status",
+NODES = ["intake", "criteria", "steer", "plan_queries", "gate_plan", "retrieve", "screen", "chase", "resolve", "status",
          "coverage", "outline", "gate_paper_set", "draft", "claim_check", "answer_from_log", "respond"]
 
 
@@ -37,12 +43,13 @@ def build_graph(pipeline, checkpointer):
     g.add_edge("plan_queries", "gate_plan")
     g.add_conditional_edges("gate_plan", lambda s: s["g1_next"], ["criteria", "retrieve"])
     g.add_edge("retrieve", "screen")
-    g.add_edge("screen", "resolve")
+    g.add_edge("screen", "chase")
+    g.add_edge("chase", "resolve")
     g.add_edge("resolve", "status")
     g.add_edge("status", "coverage")
     g.add_conditional_edges("coverage", after_coverage, ["outline", "respond"])
     g.add_edge("outline", "gate_paper_set")
-    g.add_conditional_edges("gate_paper_set", lambda s: s["g2_next"], ["retrieve", "draft"])
+    g.add_conditional_edges("gate_paper_set", lambda s: s["g2_next"], ["coverage", "draft"])
     g.add_edge("draft", "claim_check")
     g.add_edge("claim_check", "respond")
     g.add_edge("answer_from_log", "respond")
