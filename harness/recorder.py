@@ -149,7 +149,7 @@ class Recorder:
 
     # ---------- files ----------
     def write_json(self, name: str, obj) -> None:
-        with open(self.run_dir / name, "w") as f:
+        with open(self.run_dir / name, "w", encoding="utf-8") as f:
             json.dump(obj, f, indent=2, ensure_ascii=False)
             f.write("\n")
 

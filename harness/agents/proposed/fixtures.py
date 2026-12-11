@@ -25,23 +25,24 @@ def words(text: str, n: int) -> str:
 
 
 def intake(req):
+    """Every intent the message carries (DESIGN.md §2.6); code orders them."""
     p = payload(req)
     msg, low = p["message"], p["message"].lower()
-    if p["turn"] == 1:
-        intents = ["task"]
-    elif re.search(r"\bwhy\b.*\b(include|exclude|left out|leave out|miss)", low):
-        intents = ["why_not"]
-    elif re.search(r"\b(list|show)\b.*\b(exclu|drop)", low) or "what did you drop" in low:
-        intents = ["list_decisions"]
-    elif re.search(r"\b(only|exclude|tighten|narrow|restrict|also include)\b", low):
-        intents = ["criteria"]
-    elif re.search(r"\b(rewrite|revise|paragraph|section)\b", low):
-        intents = ["revise_text"]
-    else:
-        intents = ["other"]
     refs = re.findall(r'"([^"]+)"', msg) + re.findall(r"\b[A-Z]\d{2,}\b", msg)
-    return {"intents": intents, "criteria_statements": [msg] if intents in (["task"], ["criteria"]) else [],
-            "paper_refs": refs}
+    intents = ["task"] if p["turn"] == 1 else []
+    if re.search(r"\bwhy\b.*\b(include|exclude|left out|leave out|miss)", low) and refs:
+        intents.append("why_not")
+    if re.search(r"\b(drop|dropped)\b", low) or re.search(r"\b(list|show)\b.*\b(exclu|drop)", low):
+        intents.append("list_decisions")
+    if p["turn"] > 1 and re.search(r"\b(only|exclude|tighten|narrow|restrict|also include|my criteria)\b", low):
+        intents.append("criteria")
+    if p["turn"] > 1 and re.search(r"\b(missed|find more|add any|add more)\b", low):
+        intents.append("task")
+    if re.search(r"\b(rewrite|revise|paragraph|section|write)\b", low) and "task" not in intents:
+        intents.append("revise_text")
+    intents = intents or ["other"]
+    return {"intents": intents, "criteria_statements": [msg] if {"task", "criteria"} & set(intents) else [],
+            "paper_refs": refs if "why_not" in intents else []}
 
 
 def criteria(req):
@@ -70,13 +71,21 @@ def plan_queries(req):
             "split": {"search": len(chunks), "chase": 4, "status": 4, "full_record": 6}}
 
 
+# The fake screener files papers on these topics under the first out-of-scope category (an adjacent topic).
+ADJACENT_RE = re.compile(r"\b(medical|residents?|clinical|hospital|nursing|worksite|workplace|employees?)\b", re.I)
+
+
 def screen(req):
     p = payload(req)
     crit = p["criteria"]
-    exclude_id = next((c["id"] for c in crit["criteria"] if c["kind"] == "exclude"), crit["criteria"][0]["id"])
-    category = next((k["id"] for k in crit["categories"] if k["in_scope"]), None)
+    # An ordinary exclusion never cites the scope criterion (valid only for an out-of-scope category).
+    exclude_id = next((c["id"] for c in crit["criteria"] if c["kind"] == "exclude" and c["field"] != "scope"),
+                      crit["criteria"][0]["id"])
+    in_scope = next((k["id"] for k in crit["categories"] if k["in_scope"]), None)
+    adjacent = next((k["id"] for k in crit["categories"] if not k["in_scope"]), in_scope)
     out = []
     for c in p["candidates"]:
+        category = adjacent if ADJACENT_RE.search(f"{c['title']} {c.get('snippet') or ''}") else in_scope
         text, basis = (c.get("snippet"), "snippet") if c.get("snippet") else (c.get("abstract"), "full")
         if text and (basis == "snippet" or c["seen_level"] == "full"):
             quote = words(text, 8)
@@ -93,6 +102,19 @@ def outline(req):
     p = payload(req)
     ids = [x["id"] for x in p["papers"]]
     return {"sections": [{"section_id": "S1", "title": "Included studies", "papers": ids}], "not_discussed": []}
+
+
+def revise_outline(req):
+    """Regroups when asked to "group ... (a, b, c)": one section per listed group, papers in turn; otherwise
+    returns the current outline."""
+    p = payload(req)
+    groups = re.search(r"\bgroup\b[^(]*\(([^)]*)\)", p["message"], re.I)
+    names = [g.strip() for g in groups.group(1).split(",") if g.strip()] if groups else []
+    if len(names) < 2:
+        return {k: p["outline"][k] for k in ("sections", "not_discussed")}
+    ids = [x["id"] for x in p["papers"]]
+    return {"sections": [{"section_id": f"S{k + 1}", "title": n[:1].upper() + n[1:], "papers": ids[k::len(names)]}
+                         for k, n in enumerate(names)], "not_discussed": []}
 
 
 def draft(req):
@@ -125,5 +147,6 @@ def respond(req):
 
 
 FIXTURES = {"intake": intake, "criteria": criteria, "plan_queries": plan_queries, "screen": screen,
-            "resolve": screen, "outline": outline, "draft": draft, "claim_check": claim_check,
+            "resolve": screen, "outline": outline, "revise_outline": revise_outline, "draft": draft,
+            "claim_check": claim_check,
             "answer_from_log": answer_from_log, "respond": respond}

@@ -1338,6 +1338,7 @@ to an old one. Until Dec 2, owners may adjust their "owner default" decisions
 | 7 Dec 2026 | Interface changes from the proposed-agent work (below): `Agent.close()` and the `try/finally` in `run_conversation`; the `SessionStopped` class and the `session_stopped` event; `budget_plan` in `config.json` | Run endings, gate stops and the budget fit (Phase 1) | Pending team review |
 | 8 Dec 2026 | `UserAborted` and the `user_aborted` event in `harness/channel.py` (below); `UserAborted`, and so the UI's `Stopped`, subclass `SessionStopped` | Ending a Streamlit session without `/done`, and a stop at an open gate (UI chat view) | Pending team review |
 | 9 Dec 2026 | Retrieval (below): citation chasing is its own step after the first screening pass, only on turns that ran searches; G2's expected-paper round matches papers already seen, with no search; the title-level screening rule (a title can justify an exclude, never an include); which status criterion a status exclusion cites | Building retrieval (Phase 1, task P1) | Pending team review |
+| 10 Dec 2026 | Scope (below): one rule for a category's scope, shared by the agent and the interface (`harness/scope.py`); a scope criterion in every version with categories, and out-of-scope papers excluded under it by a user decision. Also a `route` trajectory event and UTF-8 run files in `harness/recorder.py` | Orchestration (Phase 1, task P2): out-of-scope papers must be excludes to be listed as outside scope | Pending team review |
 
 ### 2 Dec 2026: Contracts v1 clarifications
 
@@ -1674,3 +1675,68 @@ follows the choices below. §2.1–§2.2 and §4.1–§4.2 text is unchanged.
    with its visible flag, as when there is no status criterion, and the
    researcher can move it at G2. One helper makes this choice everywhere,
    including for status results carried over from earlier turns.
+
+### 10 Dec 2026: Scope: one shared rule and a scope criterion; recorder changes
+
+**Status: pending team review** (`feat/agents-orchestration`). This touches
+what the interface shows (§5: scope labels, the review record), so all three
+of us review it. No contract changes.
+
+1. **One rule for a category's scope, shared with the interface.** A
+   category's scope is whichever comes last in `log.jsonl`:
+   - the `in_scope` of the latest approved criteria version, or
+   - a later `set_scope` edit in a paper-set gate response.
+
+   A plan-gate `set_scope` needs no rule of its own: code applies it to the
+   version that gate approves, which is logged after the response. The rule
+   lives in `harness/scope.py` (`category_scope(entries)`, over plain log
+   dicts, with no agent import). The agent reads scope only through it, and
+   the Streamlit record panel can use the same function instead of reading
+   the criteria version alone. The next criteria version is drafted from the
+   parent with each category's current scope, so a G2 choice isn't lost when
+   the criteria change.
+2. **A scope criterion.** §2.5 and §4.2 say a paper in an out-of-scope category
+   never enters the main map and is listed separately. The contract lets an
+   `out_of_scope` item at G2 be only an exclude, and every exclude names a
+   criterion. So whenever a criteria version has categories, it also has one
+   exclude criterion with field `scope`: "Papers on topics outside the
+   categories marked in scope".
+   - The criteria prompt asks for it. Code adds it if the draft has none,
+     keeping the parent's id when the parent had one.
+   - It is shown and approved at G1 like any other criterion.
+3. **How out-of-scope papers are excluded.** A paper whose latest decision is
+   an include or unsure in an out-of-scope category gets an exclusion under the
+   scope criterion:
+   - **Actor and link:** the actor is `user`, and the decision supersedes the
+     screening decision. The rationale starts "Outside your scope:" and names
+     the gate that set the scope.
+   - **Why a new decision:** the combiner never overrides a unanimous vote
+     (9 Dec entry), so the screening decision stays in the log as it was.
+   - **Back in scope:** if the category comes back into scope, the paper
+     returns to the decision the exclusion superseded, by a `user` decision
+     whose rationale starts "Back in scope:".
+   - **What stands:** the researcher's own G2 moves stand.
+   - **New versions:** a new criteria version doesn't carry scope exclusions
+     forward. Scope is applied again under it.
+   - **The reply:** it lists these papers under "Outside your scope (set aside,
+     not included)" with their category, because the judge reads only chat
+     messages (OD9).
+4. **Categories.** The criteria step proposes one category per main topical
+   cluster the searches will turn up, including adjacent ones. It marks out of
+   scope only what the researcher's own words exclude.
+5. **The screener check covers the scope criterion.** An exclusion that cites
+   the scope criterion is valid only if the screener put the paper in a
+   category marked out of scope. Otherwise it fails the check like any other
+   failure: one retry, then `unsure`.
+6. **Recorder changes** (shared code, §10; `session_stopped` was logged the
+   same way on 7 Dec):
+   - **A `route` trajectory event.** The proposed agent records one per user
+     turn, with the turn, the intents in order, the route taken and the paper
+     references, so each turn's routing can be read from `trajectory.json`. No
+     metric reads it. It adds no `log.jsonl` field, and the baseline never
+     writes it.
+   - **UTF-8 run files.** `harness/recorder.py` writes `trajectory.json`,
+     `reward.json` and `config.json`, and `harness/run.py` writes
+     `cost.json`, with `encoding="utf-8"` instead of the locale's default.
+     These files already used `ensure_ascii=False`, so on a UTF-8 system the
+     bytes are unchanged; the 15 stored baseline runs replay identically.

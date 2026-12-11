@@ -10,11 +10,27 @@ import json
 from harness.contracts.base import CRITERION_FIELDS
 
 PROMPTS = {
-    "intake": "Split the researcher's message into intents (task, criteria, why_not, list_decisions, "
-              "revise_text, other). List any criteria statements and any papers it names, by id or title.",
+    "intake": "Classify the researcher's message into every intent it carries (one or more):\n"
+              "- task: a request to search for papers: every first message, and asking for more papers, such "
+              "as \"add any relevant ones you missed\" or \"find more studies on this\".\n"
+              "- criteria: states, changes, narrows or widens the review's criteria or scope, such as \"only "
+              "randomized studies\", \"exclude X\" or \"here are my criteria\".\n"
+              "- why_not: asks why one particular paper, named by title or id, was left out or excluded.\n"
+              "- list_decisions: asks which papers were excluded, dropped or kept, or why, without naming one "
+              "paper, such as \"which studies did you drop, and why?\" or \"list the exclusions\".\n"
+              "- revise_text: asks to write, rewrite, extend or restructure report text: a section, a paragraph, "
+              "or grouping the included studies a certain way. Writing up the papers already found is always "
+              "revise_text, never task, even when it says \"all the included studies\".\n"
+              "- other: thanks, small talk, clarifications.\n"
+              "A narrowing plus \"add any you missed\" is criteria and task. List the criteria statements, and "
+              "in paper_refs each paper the message names, by id or by its title copied as written.",
     "criteria": "Draft the review's criteria from the researcher's words: include and exclude criteria, each "
                 "with a field and whether it can be checked from a snippet, plus topical categories with "
-                "whether each is in scope. Add nothing the researcher hasn't said. Ids: criteria are C<n> and "
+                "whether each is in scope. Add nothing the researcher hasn't said. Categories: one per main "
+                "topical cluster the searches will turn up, including adjacent topics the researcher didn't ask "
+                "for; mark a category out of scope only when the researcher's own words exclude it. With "
+                "categories, include exactly one exclude criterion with field scope: \"Papers on topics outside "
+                "the categories marked in scope\". Ids: criteria are C<n> and "
                 "categories K<n> (C1, C2, ...; K1, K2, ...), a capital letter and a number only. If a parent "
                 "version is given, keep its id for every criterion or category you keep or edit, and number new "
                 "ones after the highest existing id (after C3 comes C4, even if an earlier id was removed).",
@@ -31,12 +47,19 @@ PROMPTS = {
     "resolve": "Screen these candidates again from their full records, as in screening.",
     "outline": "Propose an outline: sections in order, and which approved papers each discusses. Every "
                "approved paper goes in exactly one section or in not_discussed.",
+    "revise_outline": "The researcher asked for a change to the report. If the request changes its structure "
+                      "(add, remove, rename, regroup or reorder sections, or move papers between them), return "
+                      "the new outline: sections in order, each with a title and the approved papers it "
+                      "discusses; every approved paper goes in exactly one section or in not_discussed. Keep the "
+                      "section ids of sections you keep and number new ones after the highest (S<n>). If the "
+                      "request doesn't change the structure, return the current outline unchanged.",
     "draft": "Write this section from the linked text only. Each sentence cites its papers inline as [id] and "
              "links the evidence it uses (a passage id, or 'snippet').",
     "claim_check": "Check each claim against its linked text and its neighbours' text: supported, unsupported "
                    "or misattributed (with the paper it belongs to).",
     "answer_from_log": "Answer the researcher's question from the facts given, which come from the screening "
-                       "log. Say what each decision was based on. Add no facts.",
+                       "log. Say what each decision was based on. Add no facts. If a fact says a paper hadn't been "
+                       "seen before and was found and screened just now, say exactly that.",
     "respond": "Write a short opening for the reply to the researcher: what was done this turn and what needs "
                "their attention. The report itself follows your opening.",
 }

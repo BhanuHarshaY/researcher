@@ -34,7 +34,7 @@ MAX_SHOWN = 20
 def check_run(run_dir: str | Path, cases_dir: str | Path = CASES_DIR) -> dict:
     """{"run_dir", "case", "corpus_sha256_ok", "calls", "reproduced", "problems"}; no problems means it reproduces."""
     run_dir, problems = Path(run_dir), []
-    config = json.loads((run_dir / "config.json").read_text())
+    config = json.loads((run_dir / "config.json").read_text(encoding="utf-8"))
     out = {"run_dir": str(run_dir), "case": config.get("case"), "corpus_sha256_ok": False, "calls": 0,
            "reproduced": 0, "problems": problems}
     corpus = Path(cases_dir) / config["case"] / "corpus" / "papers.jsonl"
@@ -47,7 +47,7 @@ def check_run(run_dir: str | Path, cases_dir: str | Path = CASES_DIR) -> dict:
     if not log.exists():
         problems.append("no log.jsonl (only proposed-agent runs log their tool results)")
         return out
-    entries = [LogEntry.model_validate_json(line) for line in log.read_text().splitlines() if line.strip()]
+    entries = [LogEntry.model_validate_json(line) for line in log.read_text(encoding="utf-8").splitlines() if line.strip()]
     for k, e in enumerate(entries):
         if e.kind != "tool_call":
             continue

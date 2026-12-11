@@ -231,6 +231,53 @@ def paper_set_gate(turn: int, rnd: int, version: int, criteria: dict, papers: di
         budget={"cap": budget["cap"], "used": budget["used"], "planned": budget["used"]})
 
 
+def add_paper_gate(turn: int, version: int, paper: dict, decision: dict, status: dict | None, outline: dict,
+                   coverage: dict, budget: dict, found: list[str]) -> PaperSetGate:
+    """The one-item paper-set gate (DESIGN.md §2.4): "Add X to the set?", when a why-not check finds X eligible.
+    Exactly one paper item (that is how the sim user's rules recognise it, with no new gate field), then the
+    approved outline's sections, with X proposed under "Other included studies" (§4.4). Approve adds X there;
+    assign_section picks another section or "not discussed"; a move to exclude leaves X out."""
+    pid = paper["id"]
+    sections = [dict(s, papers=[]) for s in outline["sections"]]
+    home = other_section(sections)
+    home["papers"] = [pid]
+    for k, s in enumerate(sections, 1):
+        s["order"] = k
+    st = status or {"result": "unchecked", "method": None, "evidence_id": None}
+    decided_by = {"screener:A": "combiner", "screener:B": "combiner", "screener:C": "combiner"}.get(
+        decision["actor"], decision["actor"])
+    items = [{"n": 1, "type": "paper", "paper_id": pid, "title": paper["title"], "year": paper.get("year"),
+              "group": "included", "verdict": "include", "criterion_id": None, "quote": decision.get("quote"),
+              "basis": decision.get("basis"), "category_id": decision.get("category_id"),
+              "status": {"result": st["result"], "method": st.get("method"), "evidence_id": st.get("evidence_id")},
+              "votes": decision.get("votes"), "decided_by": decided_by, "found_by": found,
+              "section_id": home["section_id"]}]
+    items += [{"n": k + 1, "type": "section", "section_id": s["section_id"], "title": s["title"], "order": s["order"],
+               "papers": s["papers"]} for k, s in enumerate(sections, 1)]
+    title = f"Add [{pid}] to the paper set for criteria v{version}?"
+    why = (f"{BASIS_LABEL.get(decision.get('basis'), decision.get('basis'))}: \"{words(decision.get('quote') or '', 20)}\""
+           if decision.get("quote") else (decision.get("rationale") or ""))
+    lines = [title,
+             f"On approve: I add [{pid}] to the approved set, in [{home['section_id']}] {home['title']}, and the "
+             "report includes it when it is next drafted.",
+             "Paper",
+             f" 1. [{pid}] {short_title(paper['title'])} ({paper.get('year')}) · {paper.get('seen_level')} · meets the "
+             f"criteria; {why} · status: {st['result'].replace('_', ' ')} · {home['section_id']}",
+             "Sections (the paper goes in the one marked with its id)"]
+    lines += [f"{k + 1:>2}. [{s['section_id']}] {s['title']}: {', '.join(s['papers']) or '-'}"
+              for k, s in enumerate(sections, 1)]
+    lines.append("Reply: approve, or edit (move the paper to exclude to leave it out, or assign it to another section "
+                 "or to \"not discussed\").")
+    return PaperSetGate(
+        gate_id=f"gpaper_set-t{turn}-r1", kind="paper_set", turn=turn, round=1, criteria_version=version,
+        outline_version=outline["version"] + 1, title=title, text="\n".join(lines), items=items, not_discussed=[],
+        coverage=coverage, allowed_actions=["approve", "edit"], edit_ops=["move", "assign_section"],
+        budget={"cap": budget["cap"], "used": budget["used"], "planned": budget["used"]})
+
+
+BASIS_LABEL = {"title": "title", "snippet": "snippet", "full": "full record"}
+
+
 def expected_line(coverage: dict) -> list[str]:
     """One line for the papers the user named (coverage.expected_papers), or none."""
     shown = []
@@ -284,6 +331,9 @@ def apply_outline_edits(outline: dict, edits: list[dict], included: set[str]) ->
         elif op == "assign_section":
             unplace(t)
             place(t, v["section_id"])
+    for s in sections:                                    # only papers in the set are placed (scope, moves out)
+        s["papers"] = [p for p in s["papers"] if p in included]
+    nd = [p for p in nd if p in included]
     sections = [s for s in sections if s["papers"] or s["title"] != OTHER_SECTION_TITLE]
     for pid in included:                                  # nothing approved goes unplaced
         if not any(pid in s["papers"] for s in sections) and pid not in nd:

@@ -229,9 +229,13 @@ class TestTitleLevelRule(unittest.TestCase):
         log = log_entries(rec)
         self.assertFalse(events(rec, "agent_error"))
         (d,) = combiner(log, "T009")
-        self.assertEqual((d.verdict, d.category_id), ("include", "K2"))
+        self.assertEqual((d.verdict, d.category_id), ("include", "K2"))           # the vote, as it is
         self.assertEqual({d.votes.A, d.votes.B, d.votes.C}, {"include"})
-        self.assertIn("T009", next(e.payload for e in log if e.kind == "paper_set").included)
+        # Scope (P2) then excludes it with a user decision that supersedes the vote; it never enters the set.
+        scope = [e.payload for e in log if e.kind == "decision" and e.payload.paper_id == "T009"
+                 and e.payload.actor == "user"]
+        self.assertEqual([(x.verdict, x.supersedes) for x in scope], [("exclude", d.id)])
+        self.assertNotIn("T009", next(e.payload for e in log if e.kind == "paper_set").included)
 
     def test_the_combiner_never_overrides_a_unanimous_vote(self):
         agent, rec = make_agent()
@@ -261,7 +265,7 @@ class TestCriteriaIds(unittest.TestCase):
                 out = copy.deepcopy(data["parent"])                     # the parent's ids, kept
                 if edit:
                     edit(out)
-                out["criteria"].append({"id": "C4", "kind": "include", "field": "design",
+                out["criteria"].append({"id": "C5", "kind": "include", "field": "design",
                                         "text": "Randomized studies only", "checkable_at": "snippet"})
                 out["categories"].append({"id": "K3", "label": "Randomized trials", "in_scope": True})
             return out
@@ -275,19 +279,22 @@ class TestCriteriaIds(unittest.TestCase):
     def test_kept_ids_and_one_added_criterion_and_category(self):
         versions, calls = self.second_version()
         v1, v2 = versions
-        self.assertEqual(([c.id for c in v1.criteria], [k.id for k in v1.categories]), (["C1", "C2", "C3"], ["K1", "K2"]))
+        # v1 has categories, so it also has the scope criterion (C4), numbered after the drafted ones.
+        self.assertEqual(([c.id for c in v1.criteria], [k.id for k in v1.categories]),
+                         (["C1", "C2", "C3", "C4"], ["K1", "K2"]))
+        self.assertEqual((v1.criteria[3].kind, v1.criteria[3].field), ("exclude", "scope"))
         self.assertEqual((v2.version, v2.parent), (2, 1))
-        self.assertEqual(v2.diff.model_dump(), {"added": ["C4", "K3"], "removed": [], "changed": []})
+        self.assertEqual(v2.diff.model_dump(), {"added": ["C5", "K3"], "removed": [], "changed": []})
         sent = json.loads(calls[-1]["messages"][0]["content"].split("INPUT:\n", 1)[1])
-        self.assertEqual([c["id"] for c in sent["parent"]["criteria"]], ["C1", "C2", "C3"])   # the node's input
+        self.assertEqual([c["id"] for c in sent["parent"]["criteria"]], ["C1", "C2", "C3", "C4"])   # the node's input
         self.assertEqual([k["id"] for k in sent["parent"]["categories"]], ["K1", "K2"])
 
     def test_an_edit_and_a_removal_keep_their_ids(self):
         def edit(out):
             out["criteria"][1]["text"] = "Reports exam scores"            # C2 edited
-            out["criteria"] = [c for c in out["criteria"] if c["id"] != "C3"]   # C3 removed; new one is still C4
+            out["criteria"] = [c for c in out["criteria"] if c["id"] != "C3"]   # C3 removed; the new one is still C5
         versions, _ = self.second_version(edit)
-        self.assertEqual(versions[1].diff.model_dump(), {"added": ["C4", "K3"], "removed": ["C3"], "changed": ["C2"]})
+        self.assertEqual(versions[1].diff.model_dump(), {"added": ["C5", "K3"], "removed": ["C3"], "changed": ["C2"]})
 
     def test_prompt_gives_the_id_formats(self):
         text = PROMPTS["criteria"]
