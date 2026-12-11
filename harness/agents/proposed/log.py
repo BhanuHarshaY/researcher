@@ -11,7 +11,11 @@ Query helpers (§4.6; answer_from_log uses only these for its facts):
 - exclusions(version): the latest excluding decision per paper;
 - queries(): every query with its latest state and result;
 - seen(paper_id): whether any tool result returned the paper, and which;
-- scope(): each category's scope by the shared rule (harness/scope.py).
+- scope(): each category's scope by the shared rule (harness/scope.py);
+- found_by(paper_id): the queries and citation lists that surfaced it;
+- paper_set_diff(): kept, dropped, added and unsure between the last two
+  approved paper sets (the reply after a criteria change and "what did you
+  drop" both use it).
 
 The file is read and written as UTF-8 whatever the locale.
 """
@@ -115,3 +119,50 @@ class RunLog:
     def scope(self) -> dict[str, dict]:
         """Category id -> {in_scope, label, set_by, seq}: the shared rule (harness/scope.py)."""
         return category_scope(self.raw_entries())
+
+    def found_by(self, paper_id: str) -> list[str]:
+        """How a paper was found, readable: query ids, "references of X", "citations of X", or a title search."""
+        entries = self.entries()
+        out = []
+        for e in entries:
+            if e.kind == "query" and getattr(e.payload, "result", None) is not None and paper_id in e.payload.result.ids:
+                out.append(e.payload.id)
+        calls = {e.seq: e for e in entries if e.kind == "tool_call"}
+        for e in entries:
+            if e.kind != "tool_result" or paper_id not in e.payload.ids:
+                continue
+            call = calls.get(e.seq - 1)
+            target = (call.payload.input.get("id") if call else None) or "?"
+            if e.payload.name == "get_references" and e.actor == "code:chase":
+                out.append(f"references of {target}")
+            elif e.payload.name == "get_citations" and e.actor == "code:chase":
+                out.append(f"citations of {target}")
+            elif e.actor == "code:answer" and e.payload.name == "search_papers":
+                out.append("a title search for a paper you named")
+        return list(dict.fromkeys(out))
+
+    def paper_set_diff(self) -> dict | None:
+        """Between the last two approved paper sets (DESIGN.md §4.3): kept; dropped, with the deciding criterion,
+        quote and basis (or the rationale); added, with what found it; and unsure, split by reason (the budget ran
+        out, or it needs the full record). A paper the budget left unsure is never listed as dropped. None until
+        two sets exist."""
+        sets = [e.payload for e in self.entries("paper_set")]
+        if len(sets) < 2:
+            return None
+        a, b = sets[-2], sets[-1]
+        latest = self._latest_by_version()
+        prev, cur = set(a.included), set(b.included)
+        dropped, unsure = [], []
+        for pid in sorted(prev - cur):
+            d = latest.get((pid, b.criteria_version))
+            if d is not None and d.verdict == "exclude":
+                dropped.append({"paper_id": pid, "criterion_id": d.criterion_id, "quote": d.quote, "basis": d.basis,
+                                "rationale": d.rationale, "actor": d.actor})
+            else:
+                why = ("budget" if d is not None and d.reason == "budget_exhausted" else
+                       "needs_full_record" if d is not None else "not_screened")
+                unsure.append({"paper_id": pid, "reason": why})
+        return {"from_set": a.version, "to_set": b.version, "from_criteria": a.criteria_version,
+                "to_criteria": b.criteria_version, "kept": sorted(prev & cur), "dropped": dropped,
+                "added": [{"paper_id": pid, "found_by": self.found_by(pid)} for pid in sorted(cur - prev)],
+                "unsure": unsure}

@@ -35,7 +35,10 @@ class State(TypedDict, total=False):
     route: str
     paper_refs: list[str]
     pending_criteria: dict | None     # CriteriaVersion proposed at G1
-    carry: list[dict]                 # decisions steer carries forward on approval
+    carry: list[dict]                 # unused (the re-screen plan is made when G1 approves the version)
+    g1_replan: bool                   # G1 edits touched a facet criterion: round 2 re-plans the searches
+    partial: list[str]                # papers included under the previous version, checked only against ...
+    partial_criteria: list[str]       # ... the added or changed criteria
     needs_search: bool
     new_query_ids: list[str]
     ran_this_turn: list[str]          # ids of the queries run this turn (the notice sweep's topics)
@@ -66,7 +69,7 @@ def initial_state() -> dict[str, Any]:
 def turn_input(turn: int, message: str) -> dict[str, Any]:
     """What each user turn resets."""
     return {"turn": turn, "user_message": message, "intents": [], "route": "", "paper_refs": [],
-            "pending_criteria": None, "carry": [], "needs_search": False, "new_query_ids": [], "ran_this_turn": [],
+            "pending_criteria": None, "carry": [], "g1_replan": False, "partial": [], "partial_criteria": [], "needs_search": False, "new_query_ids": [], "ran_this_turn": [],
             "outline_draft": None, "split": None, "claims_draft": [], "g1_next": "", "g2_next": "",
             "gates_this_turn": 0, "g1_round": 1, "g2_round": 1, "g1_edits": [],
             "budget_exhausted": False, "notes": [], "answer": "", "answered": False, "add_candidate": None,

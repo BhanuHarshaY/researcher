@@ -43,8 +43,12 @@ PROMPTS = {
               "for exclude), a quote copied verbatim from the text shown at the stated basis (at most 40 "
               "words), the basis, a category and a rationale of at most 25 words. A candidate seen only at title "
               "level (seen_level title) may be excluded from its title or left unsure, but never included from "
-              "the title alone.",
-    "resolve": "Screen these candidates again from their full records, as in screening.",
+              "the title alone. Each candidate shows its venue when known (and its authors and DOI once its "
+              "full record was opened). Criteria on the type of publication (a peer-reviewed journal article, a "
+              "thesis, a report, a working paper, a preprint) may be judged from the venue. Quotes still come "
+              "only from the text shown: the venue is not quotable, so an exclusion based on the venue quotes "
+              "the title, with basis title.",
+    "resolve": "Screen these candidates again from their full records, as in screening, venue included.",
     "outline": "Propose an outline: sections in order, and which approved papers each discusses. Every "
                "approved paper goes in exactly one section or in not_discussed.",
     "revise_outline": "The researcher asked for a change to the report. If the request changes its structure "
@@ -59,7 +63,9 @@ PROMPTS = {
                    "or misattributed (with the paper it belongs to).",
     "answer_from_log": "Answer the researcher's question from the facts given, which come from the screening "
                        "log. Say what each decision was based on. Add no facts. If a fact says a paper hadn't been "
-                       "seen before and was found and screened just now, say exactly that.",
+                       "seen before and was found and screened just now, say exactly that. When the facts compare "
+                       "two paper sets, name every paper that left the set: the dropped ones, then separately the "
+                       "ones still to decide, which were not dropped and are never called dropped.",
     "respond": "Write a short opening for the reply to the researcher: what was done this turn and what needs "
                "their attention. The report itself follows your opening.",
 }

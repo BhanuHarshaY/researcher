@@ -115,8 +115,11 @@ class TestRecommendedSplit(unittest.TestCase):
                 with self.subTest(case, turn=r["turn"]):
                     self.assertLessEqual(r["used_total"], b["cap"] - b["reserve"])
                     self.assertLessEqual(r["reserve_used"], b["reserve"])
-                    for step in ("search", "chase", "full_record"):
+                    for step in ("search", "chase"):
                         self.assertLessEqual(r["used"][step], b["split"][step])
+                    # Full records: their share plus what search and chase left unused this turn (OD2, 10 Dec).
+                    spare = sum(b["split"][k] - r["used"][k] for k in ("search", "chase"))
+                    self.assertLessEqual(r["used"]["full_record"], b["split"]["full_record"] + spare)
 
     def test_why_the_work_was_shrunk_and_what_it_keeps(self):
         split = self.budget["split"]
@@ -124,9 +127,12 @@ class TestRecommendedSplit(unittest.TestCase):
             with self.subTest(case):
                 first = rows[0]
                 self.assertGreater(first["needed_total"], self.budget["cap"] - self.budget["reserve"])
-                # Full records and chasing get their whole share before per-paper status (seed-independent).
-                for step in ("full_record", "chase"):
-                    self.assertEqual(first["used"][step], min(first["needed"][step], split[step]), step)
+                # Full records and chasing get their whole share before per-paper status (seed-independent);
+                # full records also get what search and chase left unused.
+                self.assertEqual(first["used"]["chase"], min(first["needed"]["chase"], split["chase"]))
+                spare = sum(split[k] - first["used"][k] for k in ("search", "chase"))
+                self.assertEqual(first["used"]["full_record"],
+                                 min(first["needed"]["full_record"], split["full_record"] + spare))
 
     def test_later_turns_start_from_the_capped_state(self):
         for case, rows in self.results.items():
@@ -179,9 +185,11 @@ class TestAgentKeepsToTheSplit(unittest.TestCase):
                 self.assertTrue(reply.strip())
                 self.assertFalse([e for e in rec.events if e["type"] == "agent_error"])
                 self.assertLessEqual(tools.used, budget["cap"] - budget["reserve"])
-                for step, actor in (("search", "code:retrieve"), ("chase", "code:chase"),
-                                    ("full_record", "code:resolve")):
+                for step, actor in (("search", "code:retrieve"), ("chase", "code:chase")):
                     self.assertLessEqual(tools.used_by(actor), budget["split"][step], step)
+                spare = sum(budget["split"][k] - tools.used_by(a) for k, a in (("search", "code:retrieve"),
+                                                                                 ("chase", "code:chase")))
+                self.assertLessEqual(tools.used_by("code:resolve"), budget["split"]["full_record"] + spare)
                 gate = next(e["gate"] for e in rec.events if e["type"] == "gate_request" and e["gate"]["kind"] == "plan")
                 split = gate["budget"]["split"]
                 self.assertEqual({k: split[k] for k in ("chase", "full_record", "status")},
