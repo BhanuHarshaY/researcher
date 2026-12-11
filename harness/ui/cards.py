@@ -83,7 +83,8 @@ def _criteria_changes(gate, previous: dict | None) -> None:
     with st.container(border=True):
         st.markdown(f"**Changes from the approved criteria v{previous['version']}**")
         if not rows:
-            st.caption("No change to the criteria or categories.")
+            parts = " or ".join(k for k in ("criteria", "categories") if k in record.gate_criteria(gate))
+            st.caption(f"No change to the {parts}.")
             return
         st.dataframe(pd.DataFrame(rows), hide_index=True, width="stretch",
                      column_config={"id": "Id", "type": "Type", "change": "Change",

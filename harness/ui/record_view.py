@@ -41,7 +41,10 @@ def _papers(entries, titles) -> None:
         st.caption("No screening decisions yet.")
         return
     version, newest = record.decided_version(entries), record.current_version(entries)
-    note = f" Criteria v{newest} is approved; its re-screen hasn't logged decisions yet." if newest != version else ""
+    note = ""
+    if newest != version:
+        note = (f" Criteria v{newest} is approved; its re-screen hasn't logged decisions yet."
+                if record.is_approved(entries, newest) else f" Criteria v{newest} is proposed, waiting for your approval.")
     st.caption(f"Under criteria v{version}.{note} Select a paper to see its trace.")
     picked = _table(rows, "record-papers", {
         "paper_id": "Id", "title": st.column_config.TextColumn("Title", width="medium"), "verdict": "Verdict",
@@ -158,7 +161,9 @@ def render_record(run_dir, case_name: str, agent: str, attention: str | None = N
 def gate_context(run_dir, gate) -> dict:
     """What a gate card shows from the log: scope labels, and for a plan gate
     the criteria approved before its proposal."""
-    entries = record.load_log(run_dir)
+    entries = record.as_of_gate(record.load_log(run_dir), gate.gate_id)   # an answered card stays as it was
     labels = record.category_labels(entries, gate.criteria_version) or record.category_labels(entries)
-    previous = record.approved_before(entries, gate.criteria_version) if gate.kind == "plan" else None
+    previous = None
+    if gate.kind == "plan" and record.gate_criteria(gate):   # a gate proposing only searches has no diff
+        previous = record.approved_before(entries, gate.criteria_version)
     return {"labels": labels, "previous": previous}

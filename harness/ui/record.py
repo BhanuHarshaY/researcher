@@ -12,30 +12,68 @@ import csv
 import io
 import json
 import locale
+import threading
 from pathlib import Path
 
 from harness.config import CASES_DIR
+from harness.contracts.base import STATUS_FLAGS
 
 LOG_NAME = "log.jsonl"
 # Screeners propose; these actors decide (the latest per paper and version wins, contracts.Decision).
 SCREENERS = ("screener:A", "screener:B", "screener:C")
+# Tool calls that look a known paper up rather than find it: status checks
+# (title search, citing notices) and opening a full record. The trace shows
+# them as "looked up", apart from the searches and citation lists that found it.
+LOOKUP_ACTORS = ("code:status",)
+FINDING_TOOLS = ("search_papers", "get_references", "get_citations")
 
 
 # ---------- loading ----------
+_CACHE: dict[str, tuple[tuple[int, int], list[dict]]] = {}   # path -> ((mtime_ns, size), entries)
+_CACHE_MAX = 8
+_CACHE_LOCK = threading.Lock()
+
+
 def load_log(run_dir: str | Path | None) -> list[dict]:
     """The log's entries in order. A line that doesn't parse (the agent may
-    be writing the last one) is skipped."""
+    be writing the last one) is skipped.
+
+    Parsed once per change of the file: the page reruns on every click and
+    each gate card reads the log too, and a long run's log is megabytes. The
+    cache is keyed by the file's mtime and size, so a new line is picked up.
+    Callers must not modify the returned entries."""
     if run_dir is None:
         return []
     path = Path(run_dir) / LOG_NAME
-    if not path.exists():
+    try:
+        st = path.stat()
+    except OSError:
         return []
+    key, stamp = str(path.resolve()), (st.st_mtime_ns, st.st_size)
+    with _CACHE_LOCK:
+        hit = _CACHE.get(key)
+    if hit is not None and hit[0] == stamp:
+        return hit[1]
     entries = []
     for raw in path.read_bytes().splitlines():
         try:
             entries.append(json.loads(_decode(raw)))
         except json.JSONDecodeError:
             continue
+    with _CACHE_LOCK:
+        if key not in _CACHE and len(_CACHE) >= _CACHE_MAX:
+            _CACHE.pop(next(iter(_CACHE)))
+        _CACHE[key] = (stamp, entries)
+    return entries
+
+
+def as_of_gate(entries, gate_id: str) -> list[dict]:
+    """The log as it stood when a gate was asked (up to its gate_request), so
+    an answered card keeps showing what the person saw then. All of it if
+    the request isn't logged."""
+    for e in entries:
+        if e.get("kind") == "gate_request" and (e.get("payload") or {}).get("gate_id") == gate_id:
+            return [x for x in entries if x["seq"] <= e["seq"]]
     return entries
 
 
@@ -84,13 +122,65 @@ def current_version(entries) -> int | None:
     return max(versions) if versions else None
 
 
+def category_scope(entries) -> dict[str, dict]:
+    """Category id -> {"in_scope", "label", "set_by", "seq"}, by the rule the
+    agent uses (harness/scope.py, DESIGN.md §2.5, §4.2): a category's scope is
+    whichever comes last in the log, the in_scope of the latest approved
+    criteria version, or a later set_scope edit in a paper-set gate response.
+
+    Same code as harness/scope.category_scope; replace with an import of it
+    once that module is on main."""
+    out: dict[str, dict] = {}
+    for e in sorted(entries, key=lambda e: e["seq"]):
+        p = e.get("payload") or {}
+        if e.get("kind") == "criteria_version" and p.get("approved_by"):
+            for k in p.get("categories") or []:
+                out[k["id"]] = {"in_scope": bool(k["in_scope"]), "label": k["label"], "set_by": p["approved_by"],
+                                "seq": e["seq"]}
+        elif e.get("kind") == "gate_response" and str(p.get("gate_id", "")).startswith("gpaper_set"):
+            for edit in p.get("edits") or []:
+                if edit.get("op") == "set_scope" and edit.get("target"):
+                    old = out.get(edit["target"], {})
+                    out[edit["target"]] = {"in_scope": bool((edit.get("value") or {}).get("in_scope")),
+                                           "label": old.get("label", edit["target"]), "set_by": p["gate_id"],
+                                           "seq": e["seq"]}
+    return out
+
+
+def _approved(entries, version: int) -> list[dict]:
+    return [e for e in _of(entries, "criteria_version")
+            if e["payload"]["version"] == version and e["payload"].get("approved_by")]
+
+
+def is_approved(entries, version: int | None) -> bool:
+    """Whether a criteria version was approved at G1 (not just proposed)."""
+    return version is not None and bool(_approved(entries, version))
+
+
+def scope_during(entries, version: int) -> dict[str, dict]:
+    """The scope rule while a criteria version was the one in force: the log
+    up to the approval of the next version (all of it for the current one).
+    {} if the version was never approved (a proposal: its own in_scope holds)."""
+    if not _approved(entries, version):
+        return {}
+    later = [e["seq"] for e in _of(entries, "criteria_version")
+             if e["payload"]["version"] > version and e["payload"].get("approved_by")]
+    cutoff = min(later) if later else None
+    return category_scope([e for e in entries if cutoff is None or e["seq"] < cutoff])
+
+
 def category_labels(entries, version: int | None = None) -> dict[str, dict]:
-    """Category id -> {"label", "in_scope"} in a criteria version (default: the latest)."""
+    """Category id -> {"label", "in_scope"} in a criteria version (default:
+    the latest). in_scope follows the scope rule (category_scope), so a G2
+    set_scope edit shows; a version that was only proposed keeps its own."""
     versions = criteria_versions(entries)
     if not versions:
         return {}
-    cv = versions.get(version if version is not None else max(versions)) or {}
-    return {k["id"]: {"label": k["label"], "in_scope": k["in_scope"]} for k in cv.get("categories", [])}
+    version = version if version is not None else max(versions)
+    cv = versions.get(version) or {}
+    rule = scope_during(entries, version)
+    return {k["id"]: {"label": k["label"], "in_scope": rule.get(k["id"], k)["in_scope"]}
+            for k in cv.get("categories", [])}
 
 
 def scope_label(category_id: str | None, labels: dict[str, dict]) -> str:
@@ -105,13 +195,19 @@ def scope_label(category_id: str | None, labels: dict[str, dict]) -> str:
 
 def criteria_change_rows(old: dict | None, new: dict) -> list[dict]:
     """Criteria and categories that differ between two criteria sets (dicts
-    with "criteria" and "categories"). Unchanged ones are left out."""
+    with "criteria" and "categories"). Unchanged ones are left out, and so is
+    a part that `new` doesn't have (a plan gate that proposes only searches
+    leaves the criteria as they are)."""
+    parts = [k for k in ("criteria", "categories") if k in new]
+
     def flat(cs):
         items = {}
-        for c in (cs or {}).get("criteria", []):
-            items[c["id"]] = ("criterion", f"{c['kind']} · {c['field']} · {c['text']}")
-        for k in (cs or {}).get("categories", []):
-            items[k["id"]] = ("category", f"{k['label']} · {'in scope' if k['in_scope'] else 'outside scope'}")
+        if "criteria" in parts:
+            for c in (cs or {}).get("criteria", []):
+                items[c["id"]] = ("criterion", f"{c['kind']} · {c['field']} · {c['text']}")
+        if "categories" in parts:
+            for k in (cs or {}).get("categories", []):
+                items[k["id"]] = ("category", f"{k['label']} · {'in scope' if k['in_scope'] else 'outside scope'}")
         return items
 
     before, after = flat(old), flat(new)
@@ -131,20 +227,32 @@ def criteria_change_rows(old: dict | None, new: dict) -> list[dict]:
 
 
 def gate_criteria(gate) -> dict:
-    """A plan gate's proposed criteria set, in CriteriaSet's shape."""
-    return {
-        "criteria": [{"id": i.id, "kind": i.kind, "field": i.field, "text": i.text}
-                     for i in gate.items if i.type == "criterion"],
-        "categories": [{"id": i.id, "label": i.label, "in_scope": i.in_scope}
-                       for i in gate.items if i.type == "category"],
-    }
+    """What a plan gate proposes, in CriteriaSet's shape: "criteria" and
+    "categories" only if the gate has items of that type (a gate that
+    proposes only searches has neither)."""
+    out = {}
+    criteria = [{"id": i.id, "kind": i.kind, "field": i.field, "text": i.text}
+                for i in gate.items if i.type == "criterion"]
+    categories = [{"id": i.id, "label": i.label, "in_scope": i.in_scope}
+                  for i in gate.items if i.type == "category"]
+    if criteria:
+        out["criteria"] = criteria
+    if categories:
+        out["categories"] = categories
+    return out
 
 
 def approved_before(entries, version: int) -> dict | None:
-    """The newest logged criteria version older than `version`: what a plan
-    gate's proposal changes."""
-    older = {v: cv for v, cv in criteria_versions(entries).items() if v < version}
-    return older[max(older)] if older else None
+    """The newest approved criteria version older than `version`, as it stands
+    now (its categories' scope by the scope rule): what a plan gate's proposal
+    changes."""
+    older = [v for v in criteria_versions(entries) if v < version and _approved(entries, v)]
+    if not older:
+        return None
+    v = max(older)
+    cv = criteria_versions(entries)[v]
+    labels = category_labels(entries, v)
+    return {**cv, "categories": [dict(k, in_scope=labels[k["id"]]["in_scope"]) for k in cv.get("categories", [])]}
 
 
 # ---------- decisions ----------
@@ -166,6 +274,18 @@ def status_by_paper(entries) -> dict[str, dict]:
     for e in _of(entries, "status_check"):
         out[e["payload"]["paper_id"]] = e["payload"]
     return out
+
+
+def outside_scope(decision: dict, status: dict | None, labels: dict[str, dict]) -> bool:
+    """Whether the agent's paper-set gate puts this paper under "Outside your
+    scope" (gates.paper_group): excluded, its category out of scope, and no
+    status flag (a flagged paper is grouped under the flag instead)."""
+    if decision["verdict"] != "exclude":
+        return False
+    if status and status.get("result") in STATUS_FLAGS:
+        return False
+    cid = decision.get("category_id")
+    return bool(cid) and not labels.get(cid, {}).get("in_scope", True)
 
 
 def status_text(check: dict | None) -> str:
@@ -223,7 +343,7 @@ def paper_trace(entries, paper_id: str) -> list[dict]:
     """Every log entry about one paper, in order: decisions across versions
     (screeners included), status checks, gate edits that name it, and the
     queries and lookups that returned it (one "found by" row per turn)."""
-    rows, found = [], {}   # turn -> its "found by" row
+    rows, found = [], {}   # (turn, "found by" | "looked up") -> its row
     for e in entries:
         kind, p = e.get("kind"), e.get("payload") or {}
         row = None
@@ -250,11 +370,13 @@ def paper_trace(entries, paper_id: str) -> list[dict]:
                              "what": f"gate edit {x['op']} ({p['gate_id']})", "verdict": "", "criterion": "",
                              "quote": "", "basis": "", "detail": json.dumps(x.get("value"), ensure_ascii=False)})
         elif kind == "tool_result" and paper_id in (p.get("ids") or []):
-            hit = found.get(e["turn"])
+            what = ("found by" if p.get("name") in FINDING_TOOLS and e.get("actor") not in LOOKUP_ACTORS
+                    else "looked up")
+            hit = found.get((e["turn"], what))
             if hit is None:
-                hit = found[e["turn"]] = {"seq": e["seq"], "turn": e["turn"], "actor": e["actor"],
-                                          "what": "found by", "verdict": "", "criterion": "", "quote": "",
-                                          "basis": "", "detail": "", "_tools": {}, "_seqs": []}
+                hit = found[(e["turn"], what)] = {"seq": e["seq"], "turn": e["turn"], "actor": e["actor"],
+                                                  "what": what, "verdict": "", "criterion": "", "quote": "",
+                                                  "basis": "", "detail": "", "_tools": {}, "_seqs": []}
                 rows.append(hit)
             hit["_tools"][p["name"]] = hit["_tools"].get(p["name"], 0) + 1
             hit["_seqs"].append(e["seq"])
@@ -321,7 +443,7 @@ def criteria_diff(entries, old: int, new: int, titles: dict[str, str] | None = N
         bits = [d["actor"]]
         if d.get("criterion_id"):
             bits.append(_criterion_text(entries, version, d["criterion_id"]))
-        if d.get("category_id") and not labels.get(d["category_id"], {}).get("in_scope", True):
+        if d["verdict"] == "exclude" and outside_scope(d, None, labels):
             bits.append(f"outside scope ({scope_label(d['category_id'], labels)})")
         if d.get("quote"):
             bits.append(f"“{d['quote']}”")
@@ -347,6 +469,7 @@ def counts(entries) -> dict:
     outside scope; plus status flags, claims by check verdict, queries run and
     tool calls."""
     per_version = {}
+    status = status_by_paper(entries)
     for v in criteria_versions(entries):
         decided = latest_decisions(entries, v)
         labels = category_labels(entries, v)
@@ -359,8 +482,7 @@ def counts(entries) -> dict:
             "unsure": sum(d["verdict"] == "unsure" for d in decided.values()),
             "exclude": sum(d["verdict"] == "exclude" for d in decided.values()),
             "excluded_by_criterion": dict(sorted(by_criterion.items())),
-            "outside_scope": sum(1 for d in decided.values() if d.get("category_id")
-                                 and not labels.get(d["category_id"], {}).get("in_scope", True)),
+            "outside_scope": sum(outside_scope(d, status.get(p), labels) for p, d in decided.items()),
         }
     checks = {}
     for c in claims(entries).values():
