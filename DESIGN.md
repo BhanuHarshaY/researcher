@@ -1341,6 +1341,7 @@ to an old one. Until Dec 2, owners may adjust their "owner default" decisions
 | 10 Dec 2026 | Scope (below): one rule for a category's scope, shared by the agent and the interface (`harness/scope.py`); a scope criterion in every version with categories, and out-of-scope papers excluded under it by a user decision. Also a `route` trajectory event and UTF-8 run files in `harness/recorder.py` | Orchestration (Phase 1, task P2): out-of-scope papers must be excludes to be listed as outside scope | Pending team review |
 | 10 Dec 2026 | Screener replies checked paper by paper (below): a reply that fails the schema is salvaged verdict by verdict, over-long quotes and rationales are trimmed and logged as `screener_fix`, and only failed papers are retried; screeners also see the venue | Recall (Phase 1, task P3 part A): one over-long quote voided a 19-paper resolve batch on dev1 | Pending team review |
 | 10 Dec 2026 | Steering (below): when re-search runs (a facet criterion added or changed, a request for missed papers, or a G1 facet edit, re-planned in round 2); the partial re-screen picked when G1 approves, with unsure papers carried; the researcher's own decisions stand; the paper-set diff | Steering (Phase 1, task P3 part B) | Pending team review |
+| 11 Dec 2026 | Screening (below): screener B gets its recall-oriented prompt, and A/C and `resolve` full prompts; quotes are matched with accents, curly quotes and dashes normalized too, and stored as the seen text has them; `resolve` opens splits first, then unsures, then title-only papers by citations from included papers; a combined include or unsure takes the category two screeners chose | Screening (Phase 1): B had A's placeholder prompt; a stored quote could fail the contract's verbatim check; one screener's category could exclude a paper by scope | Pending team review |
 
 ### 2 Dec 2026: Contracts v1 clarifications
 
@@ -1842,3 +1843,36 @@ unchanged.
    the code-made answer (the facts, one per line). The `answer_from_log`
    prompt gains one sentence asking for the two groups.
    `RunLog.paper_set_diff()` computes it from `log.jsonl`.
+
+### 11 Dec 2026: Screening roles, verbatim quotes, resolve order, combined category
+
+**Status: pending team review** (`feat/agents-screening-roles`). The contracts
+are unchanged.
+
+1. **Role prompts (§4.2, OD5).** A and C use `screen` (strict), B uses
+   `screen_recall` (it excludes only on explicit evidence), and `resolve` has
+   a full prompt of its own. Before this, B got A's placeholder prompt; the
+   only difference was `"screener": "B"` in its input. All three keep the
+   title-level rule (9 Dec) and the venue rule (10 Dec). The calls keep the
+   node names `screen` and `resolve`, so fixtures and usage records are as
+   before. `prompts_sha256` changes.
+2. **Verbatim quotes.** §4.2's check normalizes whitespace and case. It now
+   also normalizes accents, Unicode compatibility forms (ligatures,
+   non-breaking spaces), curly quotes and dashes, and the decision stores the
+   matched span as the seen text has it. Before this, the screener's own
+   wording was stored with `quote_verified` set, so a quote that differed only
+   in case or spacing failed the contract's `quote_in_seen_text`. Title quotes
+   that code writes (fallbacks and status exclusions) keep the title's own
+   spacing.
+3. **Resolve order.** Once the full-record share runs out, the order decides
+   which papers stay `unsure`. `resolve` opens split papers first, then
+   unanimous, single-screener or carried unsures, then papers seen only by
+   title, the most cited by included papers first (from the reference lists
+   chasing fetched). Before, it took them in the order they were found.
+4. **Combined category.** A combined include or unsure takes the category at
+   least two screeners chose; if all three differ, the first in-scope one in
+   the order A, B, C, else A's. Before, it took the category of the first
+   screener whose verdict matched, usually A. So A alone could put a paper in
+   an out-of-scope category, and `apply_scope` then excluded it as the
+   researcher's scope decision. A combined exclude keeps its deciding
+   screener's category, which goes with its criterion.
