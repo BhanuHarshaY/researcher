@@ -258,19 +258,38 @@ class TestGateRounds(unittest.TestCase):
         self.assertEqual(approved[-1].criteria[1].text, "Outcome edit r2")
 
     def test_g2_expected_paper_gets_a_second_round(self):
+        """A paper named at G2 is matched against the papers already seen (no search), shown in round 2."""
         def answer(gate):
             if gate.kind == "paper_set":
                 return GateResponse(gate_id=gate.gate_id, action="edit", responder="sim", edits=[
-                    {"op": "expect_paper", "value": {"title": "engineering statics testing effect"}}])
+                    {"op": "expect_paper", "value": {"title": "engineering statics testing effect"}},
+                    {"op": "expect_paper", "value": {"title": f"A paper nobody has seen r{gate.round}"}}])
             return approve_all(gate)
         agent, rec = make_agent(answer=answer)
         reply = agent.respond(TASK, turn=1)
-        self.assertEqual([e["gate_id"] for e in events(rec, "gate_request")],
-                         ["gplan-t1-r1", "gpaper_set-t1-r1", "gpaper_set-t1-r2"])
+        requests = [e["gate"] for e in events(rec, "gate_request")]
+        self.assertEqual([g["gate_id"] for g in requests], ["gplan-t1-r1", "gpaper_set-t1-r1", "gpaper_set-t1-r2"])
         queries = [e.payload for e in log_entries(rec) if e.kind == "query" and getattr(e.payload, "purpose", None)]
-        self.assertIn("expected-paper", [q.purpose for q in queries])
+        self.assertNotIn("expected-paper", [q.purpose for q in queries])         # no new search for it
+        calls = events(rec, "tool_call")
+        g2 = next(k for k, e in enumerate(rec.events) if e["type"] == "gate_request" and e["gate"]["round"] == 1
+                  and e["gate"]["kind"] == "paper_set")
+        self.assertEqual([e for e in rec.events[g2:] if e["type"] == "tool_call"], [])  # no calls after G2
+        self.assertTrue(calls)
+        self.assertEqual(requests[1]["coverage"]["expected_papers"], [])
+        self.assertEqual(requests[2]["coverage"]["expected_papers"], [
+            {"named": "engineering statics testing effect", "paper_id": "T004", "verdict": "include"},
+            {"named": "A paper nobody has seen r1", "paper_id": None, "verdict": "not_found"}])
+        self.assertIn('Papers you named: "engineering statics testing effect": T004, include; '
+                      '"A paper nobody has seen r1": not found among the papers seen.', requests[2]["text"])
         self.assertEqual(len(events(rec, "gate_auto_after_rounds")), 1)
-        self.assertIn("weren't looked up", reply)
+        self.assertIn('Papers named at the last paper-set round (matched, not shown again): '
+                      '"engineering statics testing effect": T004 (include); '
+                      '"A paper nobody has seen r2": not found among the papers seen', reply)
+        final = [e.payload for e in log_entries(rec) if e.kind == "coverage_report"][-1]
+        self.assertEqual([x.named for x in final.expected_papers],
+                         ["engineering statics testing effect", "A paper nobody has seen r1",
+                          "A paper nobody has seen r2"])
 
     def test_no_new_work_edits_count_as_approval(self):
         def answer(gate):

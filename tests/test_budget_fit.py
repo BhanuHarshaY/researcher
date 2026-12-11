@@ -3,6 +3,7 @@ config/budget.yaml, and the proposed agent keeping to it. Free: fake provider,
 mock search, no model output read."""
 import copy
 import json
+import os
 import shutil
 import tempfile
 import unittest
@@ -72,6 +73,30 @@ class TestFitReadsNoGroundTruth(unittest.TestCase):
         rows = budget_fit.measure("only_prompt", load_budget(), None, cases_dir=d.parent)
         self.assertGreater(rows[0]["total"], 0)
 
+    def test_a_case_folder_path_or_name(self):
+        b = load_budget()
+        by_name = budget_fit.report(["_toy"], b)
+        by_path = budget_fit.report([str(CASES_DIR / "_toy")], b)
+        cwd = os.getcwd()
+        try:
+            os.chdir(REPO_ROOT)
+            by_rel = budget_fit.report(["cases/_toy/"], b)            # as typed on the command line
+        finally:
+            os.chdir(cwd)
+        self.assertEqual(list(by_path), ["_toy"])                     # keyed by the folder name
+        self.assertEqual(by_path, by_name)
+        self.assertEqual(by_rel, by_name)
+        d = Path(tempfile.mkdtemp()) / "elsewhere"                   # a case folder outside cases/
+        shutil.copytree(CASES_DIR / "_toy", d)
+        self.assertEqual(budget_fit.report([d], b), {"elsewhere": by_name["_toy"]})
+        with self.assertRaises(FileNotFoundError):
+            budget_fit.report(["no_such_case"], b)
+
+    def test_dev1_turn_plan(self):
+        self.assertEqual(budget_fit.TURN_PLANS["dev1_school_meal_nudges"],
+                         ["task", "criteria", "why_not", "criteria", "list_decisions", "revise_text"])
+        self.assertEqual(set(budget_fit.TURN_PLANS) - set(budget_fit.TEST_CASES), set(budget_fit.DEV_CASES))
+
     def test_deterministic(self):
         b = load_budget()
         self.assertEqual(budget_fit.measure("_toy", b, b["split"]), budget_fit.measure("_toy", b, b["split"]))
@@ -122,8 +147,19 @@ class TestRecommendedSplit(unittest.TestCase):
 
     def test_results_file_is_current(self):
         path = REPO_ROOT / "design" / "budget_fit.md"
-        self.assertEqual(path.read_text(), budget_fit.markdown(self.results, self.budget),
-                         "rerun: python -m harness.budget_fit --write design/budget_fit.md")
+        cases = list(budget_fit.TEST_CASES + budget_fit.DEV_CASES)
+        results = {**self.results, **budget_fit.report(list(budget_fit.DEV_CASES), self.budget)}
+        self.assertEqual(path.read_text(), budget_fit.markdown(results, self.budget),
+                         f"rerun: python -m harness.budget_fit --cases {' '.join(cases)} --write design/budget_fit.md")
+        text = path.read_text()
+        self.assertIn("| dev1_school_meal_nudges (dev case) | 1 | task |", text)
+        self.assertNotIn("case1_systematic_review (dev case)", text)
+
+    def test_default_run_is_the_three_test_cases(self):
+        self.assertEqual(budget_fit.TEST_CASES, ("case1_systematic_review", "case2_related_work", "case3_field_map"))
+        with mock.patch.object(budget_fit, "report", return_value={}) as rep, mock.patch("builtins.print"):
+            budget_fit.main([])
+        self.assertEqual(rep.call_args[0][0], list(budget_fit.TEST_CASES))
 
 
 class TestAgentKeepsToTheSplit(unittest.TestCase):

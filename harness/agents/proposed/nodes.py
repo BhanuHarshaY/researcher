@@ -1,8 +1,9 @@
 """The graph's nodes (DESIGN.md §2.2), as placeholders in the v1 order:
 
-intake → criteria → steer → plan_queries → G1 → retrieve → screen → resolve
-→ status → coverage → outline → G2 → draft → claim_check → respond, plus
-answer_from_log. Turn routing (§2.6) is in graph.py.
+intake → criteria → steer → plan_queries → G1 → retrieve → screen → chase
+→ resolve → status → coverage → outline → G2 → draft → claim_check → respond,
+plus answer_from_log. Turn routing (§2.6) is in graph.py. Chasing follows the
+first screening pass (§4.1): its seeds are the included papers.
 
 LLM nodes call the harness/llm client with their real output schema
 (ask()); code checks follow each reply. An invalid reply gets one retry with
@@ -18,6 +19,7 @@ from __future__ import annotations
 import json
 import random
 import re
+import unicodedata
 
 from langgraph.types import interrupt
 
@@ -49,10 +51,55 @@ PREPRINT_RE = re.compile(r"arxiv|biorxiv|medrxiv|edarxiv|psyarxiv|ssrn|preprint"
 INTENT_ORDER = ["criteria", "task", "why_not", "list_decisions", "revise_text", "other"]
 BASIS_NAME = {"title": "title", "snippet": "search snippet", "full": "full record"}
 RESPONDER_ACTOR = {"sim": "sim_user", "human": "user", "auto": "code:gate"}
+MIN_QUERIES = 6            # §4.1 asks for 6-12 per plan; the search share (10) caps it, so the prompt asks for 6-10
+TITLE_MATCH = 0.6          # §4.1: title token Jaccard for a journal version (preprint check)
+NAMED_MATCH = 0.8          # a paper named at G2: share of its words found in a seen title
+TITLE_STOP = {"a", "an", "the", "of", "in", "on", "for", "and", "or", "to", "with", "at", "by", "from", "is", "are"}
 
 
 def norm(text: str) -> str:
     return " ".join((text or "").lower().split())
+
+
+# Which status criterion an exclusion cites depends on what was found (status_criterion).
+NOTICE_CRITERION_RE = re.compile(r"retract|withdraw|concern", re.I)
+VERSION_CRITERION_RE = re.compile(r"preprint|peer[- ]?review|journal|published", re.I)
+
+
+def status_criterion(crit: dict, result: str) -> str | None:
+    """The criterion a status exclusion cites, chosen by what was found: for a notice (retraction, withdrawal,
+    expression of concern) a status criterion whose text mentions retraction, withdrawal or concern; for a
+    superseded preprint one that mentions preprints, peer review, or journal or published versions. Exclude
+    criteria come first, then include ones (an exclusion may cite a criterion the paper fails, as screeners'
+    exclusions do). None when nothing matches: the paper is kept with its visible flag, as with no status
+    criterion at all (§4.1), because an unrelated criterion would be a wrong reason."""
+    if result not in STATUS_FLAGS:
+        return None
+    pattern = VERSION_CRITERION_RE if result == "superseded" else NOTICE_CRITERION_RE
+    found = [c for c in crit["criteria"] if c["field"] == "status" and pattern.search(c["text"])]
+    found.sort(key=lambda c: c["kind"] != "exclude")           # stable: exclude criteria first, in order
+    return found[0]["id"] if found else None
+
+
+def jaccard(a: set, b: set) -> float:
+    return len(a & b) / len(a | b) if a and b else 0.0
+
+
+def first_author_key(authors) -> str | None:
+    """The first author's surname, normalized: "Wansink, B.", "Brian Wansink" and "Wansink BC" all give
+    "wansink"."""
+    if not authors:
+        return None
+    raw = unicodedata.normalize("NFKD", str(authors[0])).encode("ascii", "ignore").decode()
+    if "," in raw:
+        raw = raw.split(",")[0]
+    else:
+        toks = raw.split()
+        if len(toks) > 1 and re.fullmatch(r"[A-Z]{1,3}\.?", toks[-1]):     # "Wansink BC": initials last
+            toks = toks[:-1]
+        raw = " ".join(toks)
+    parts = re.findall(r"[a-z]+", raw.lower())
+    return parts[-1] if parts else None
 
 
 def plain(text: str) -> str:
@@ -291,6 +338,10 @@ class Pipeline:
         queries, new_ids, seen = list(s["queries"]), [], set(done)
         fresh = [q for q in plan.queries if norm(q.text) not in done]
         notes = list(s["notes"])
+        n_fresh = len({norm(q.text) for q in fresh})
+        if n_fresh < MIN_QUERIES:     # kept as it is: a check() failure would fall back to a one-query plan
+            notes.append(f"The search plan has {n_fresh} new {'query' if n_fresh == 1 else 'queries'}, fewer than "
+                         f"the {MIN_QUERIES} asked for.")
         if len(fresh) > self.budget["split"]["search"]:
             notes.append(f"Proposed {len(fresh)} searches; ran the first {self.budget['split']['search']}, the "
                          "search share of this turn's tool budget.")
@@ -386,7 +437,8 @@ class Pipeline:
 
     # ---------- retrieve ----------
     def retrieve(self, s):
-        queries, papers, chased = [dict(q) for q in s["queries"]], dict(s["papers"]), dict(s["chased"])
+        """The approved queries, in order (limit as approved). Chasing comes after screening (chase)."""
+        queries, papers = [dict(q) for q in s["queries"]], dict(s["papers"])
         notes, exhausted = list(s["notes"]), s["budget_exhausted"]
         todo = [q for q in queries if q["state"] in ("approved", "edited")]
         for k, q in enumerate(todo):
@@ -414,11 +466,51 @@ class Pipeline:
             for r in res["results"]:
                 self.upsert(papers, r["id"], "snippet", r.get("title"), r.get("year"), r.get("venue"),
                             r.get("snippet") or "", seq=entry.seq)
-        # skeleton: seeds are the top results (Phase 1: the included papers, after the first screening pass)
+        ran = [q["id"] for q in todo if q["state"] == "run"]
+        return {"queries": queries, "papers": papers, "notes": notes, "budget_exhausted": exhausted,
+                "ran_this_turn": list(s.get("ran_this_turn") or []) + ran}
+
+    # ---------- chase ----------
+    def seed_order(self, s, inc: list[str]) -> list[str]:
+        """Included papers not chased yet, best first, from what was already fetched (no calls; §4.1):
+        (a) how many included papers cite them in the reference lists already fetched, then (b) n_citations
+        where a full record gave it, then (c) how many of this turn's queries returned them, then (d) their
+        best search rank, then the id. On turn 1 no reference list is fetched yet, so (a) is 0 for all."""
+        inc_set = set(inc)
+        cited: dict[str, int] = {}
+        for seed, refs in s["chased"].items():
+            if seed in inc_set:
+                for r in set(refs):
+                    cited[r] = cited.get(r, 0) + 1
+        now = set(s.get("ran_this_turn") or [])
+        hits: dict[str, int] = {}
+        best: dict[str, int] = {}
+        for q in s["queries"]:
+            if q["state"] != "run" or not q.get("result"):
+                continue
+            for k, pid in enumerate(q["result"]["ids"]):
+                if q["id"] in now:
+                    hits[pid] = hits.get(pid, 0) + 1
+                best[pid] = min(best.get(pid, k), k)
+
+        def key(pid):
+            n = s["papers"][pid].get("n_citations")
+            return (-cited.get(pid, 0), -(n if n is not None else -1), -hits.get(pid, 0), best.get(pid, 10 ** 6), pid)
+        return sorted((p for p in inc if p not in s["chased"]), key=key)
+
+    def chase(self, s):
+        """Citation chasing after the first screening pass (§4.1): get_references for the top max_seeds included
+        papers, get_citations for the top citations_for_top (config/budget.yaml), then the new ids (title only)
+        are screened like every other paper. Includes and unsures go on to resolve. Once per turn, and only on
+        a turn that ran searches."""
+        crit, version = self.active(s), s["active_version"]
+        if crit is None or not s.get("ran_this_turn"):
+            return {}
+        papers, chased, citing = dict(s["papers"]), dict(s["chased"]), dict(s.get("citing") or {})
+        notes, exhausted = list(s["notes"]), s["budget_exhausted"]
         cfg = self.budget["chase"]
-        run_now = [q for q in todo if q["state"] == "run"]
-        ranked = list(dict.fromkeys(i for q in run_now for i in q["result"]["ids"][:cfg["max_seeds"]]))
-        seeds = [i for i in ranked if i not in chased][:cfg["max_seeds"]]
+        seeds = self.seed_order(s, included_ids(s["decisions"], version))[:cfg["max_seeds"]]
+
         def stop(why: str, what: str) -> None:
             if why == "budget":
                 self.spent(s, notes, what)
@@ -437,25 +529,35 @@ class Pipeline:
                 exhausted = exhausted or why == "budget"
                 break
             chased[seed] = [r["id"] for r in refs["references"]]
+            seq = self.log.seq                                         # the tool_result entry just logged
             for r in refs["references"]:
-                self.upsert(papers, r["id"], "title", r.get("title"), r.get("year"))
+                self.upsert(papers, r["id"], "title", r.get("title"), r.get("year"), seq=seq)
             if k >= cfg["citations_for_top"]:                         # citing papers only for the top seeds
                 continue
             why = self.blocked("chase")
             if why is None:
                 try:
-                    for r in self.tools.get_citations(seed, actor="code:chase")["cited_by"]:
-                        self.upsert(papers, r["id"], "title", r.get("title"), r.get("year"))
+                    cited_by = self.tools.get_citations(seed, actor="code:chase")["cited_by"]
                 except BudgetExhausted:
                     why = "budget"
+                else:
+                    citing[seed] = [r["id"] for r in cited_by]
+                    seq = self.log.seq
+                    for r in cited_by:
+                        self.upsert(papers, r["id"], "title", r.get("title"), r.get("year"), seq=seq)
             if why is not None:                                        # its reference list was fetched
                 stop(why, f"Citing papers not fetched for {seed} (its reference list was fetched)"
                      + ("; reference lists not fetched for: " + ", ".join(seeds[k + 1:]) if seeds[k + 1:] else ""))
                 exhausted = exhausted or why == "budget"
                 break
-        ran = [q["id"] for q in todo if q["state"] == "run"]
-        return {"queries": queries, "papers": papers, "chased": chased, "notes": notes, "budget_exhausted": exhausted,
-                "ran_this_turn": list(s.get("ran_this_turn") or []) + ran}
+        # The new ids arrive title-only and are screened through the same entry point as every other paper.
+        decided = latest_decisions(s["decisions"], version)
+        new = [p for p in papers if p not in decided]
+        decisions = list(s["decisions"])
+        if new:
+            decisions = self._screen_ids({**s, "papers": papers}, new, crit, decisions, papers, batch_prefix=50)
+        return {"papers": papers, "chased": chased, "citing": citing, "decisions": decisions, "notes": notes,
+                "budget_exhausted": exhausted}
 
     # ---------- screen ----------
     def _screener(self, s, node, who, ids, crit, batch_id, papers):
@@ -481,6 +583,9 @@ class Pipeline:
                     errs[pid] = f"{pid}: unknown criterion or category id"
                 elif not self.quote_ok(v.quote, papers[pid], v.basis):
                     errs[pid] = f"{pid}: the quote isn't in the text seen at basis {v.basis}"
+                elif v.verdict == "include" and papers[pid]["seen_level"] == "title":
+                    # Title-level rule (§4.1 vs §4.2): a title can justify an exclude, never an include.
+                    errs[pid] = f"{pid} was seen only at title level: exclude it or leave it unsure, never include"
             for pid in ids:
                 if pid not in {v.paper_id for v in out.decisions}:
                     errs[pid] = f"{pid}: no verdict"
@@ -512,7 +617,6 @@ class Pipeline:
 
     def _screen_ids(self, s, ids, crit, decisions, papers, batch_prefix, node="screen"):
         version = crit["version"]
-        scope = {**{k["id"]: k["in_scope"] for k in crit["categories"]}, **s["scope"]}
         for b in range(0, len(ids), BATCH_SIZE):
             batch = ids[b:b + BATCH_SIZE]
             batch_id = f"t{s['turn']}-b{batch_prefix + b // BATCH_SIZE:02d}"
@@ -535,8 +639,7 @@ class Pipeline:
                 if "B" in votes and pid in votes["B"]:
                     for who in ("B", "C"):
                         self._log_verdict(s, decisions, pid, votes[who][pid], version, who)
-                    self._combine(s, decisions, pid, {w: votes[w][pid] for w in ("A", "B", "C")}, papers[pid],
-                                  version, scope)
+                    self._combine(s, decisions, pid, {w: votes[w][pid] for w in ("A", "B", "C")}, version)
         return decisions
 
     def _log_verdict(self, s, decisions, pid, v, version, who):
@@ -544,15 +647,15 @@ class Pipeline:
         self.add_decision(s, decisions, "node:screen", paper_id=pid, criteria_version=version,
                           actor=f"screener:{who}", quote_verified=True, **fields)
 
-    def _combine(self, s, decisions, pid, v, paper, version, scope):
+    def _combine(self, s, decisions, pid, v, version):
+        """A unanimous vote is final (the contract rule); any split is unsure and goes to resolve. The combiner
+        never overrides a unanimous vote. A title-only paper can't arrive here as an include: the screener
+        check rejects that (one retry, then unsure), so a unanimous exclude from the title stands. A unanimous
+        include in an out-of-scope category is recorded as it is; regrouping it by scope comes in P2."""
         verdicts = {w: v[w]["verdict"] for w in "ABC"}
         final = verdicts["A"] if len(set(verdicts.values())) == 1 else "unsure"
         a = v["A"]
         rationale = f"Votes A/B/C: {'/'.join(verdicts[w] for w in 'ABC')}."
-        if final != "unsure" and paper["seen_level"] == "title":
-            final, rationale = "unsure", "Title only: needs the record before a verdict."
-        if final == "include" and a.get("category_id") and not scope.get(a["category_id"], True):
-            final, rationale = "unsure", "In a category marked out of scope."
         decider = next((v[w] for w in "ABC" if v[w]["verdict"] == final), a)
         self.add_decision(s, decisions, "node:screen", paper_id=pid, criteria_version=version, actor="combiner",
                           verdict=final, criterion_id=decider.get("criterion_id") if final == "exclude" else None,
@@ -572,8 +675,7 @@ class Pipeline:
         papers, decisions, notes = dict(s["papers"]), list(s["decisions"]), list(s["notes"])
         exhausted = s["budget_exhausted"]
         todo = [p for p, d in latest_decisions(decisions, version).items()
-                if d["verdict"] == "unsure" and d["actor"] in ("combiner", "screener:A") and not d.get("reason")
-                and "out of scope" not in (d.get("rationale") or "")]
+                if d["verdict"] == "unsure" and d["actor"] in ("combiner", "screener:A") and not d.get("reason")]
         opened, left = [], []
         for pid in todo:
             if exhausted or self.room("full_record") <= 0:
@@ -647,38 +749,31 @@ class Pipeline:
         # flagged; a paper checked one by one stays checked unless a newly found notice matches it.
         carried = {p for p in inc if (status.get(p) or {}).get("result") in STATUS_FLAGS
                    or ((status.get(p) or {}).get("result") == "no_notice_found" and p not in flagged)}
+        papers = dict(s["papers"])
         preprint_checked = list(s.get("preprint_checked") or [])
-        if self.budget["status"]["check_preprints"]:              # §4.1: one title search per preprint-like paper
-            for pid in [p for p in inc if s["papers"][p]["preprint_like"] and p not in flagged and p not in carried
-                        and p not in preprint_checked]:
-                if exhausted or self.room("status") <= 0:
-                    break
+        pending = dict(s.get("preprint_pending") or {})
+        if self.budget["status"]["check_preprints"]:
+            superseded, exhausted = self._preprint_check(inc, papers, flagged, carried, preprint_checked, pending,
+                                                         notes, exhausted)
+        carried -= set(superseded)                     # a journal version confirmed now overrides an earlier check
+        citing = s.get("citing") or {}
+        for pid in inc:
+            if pid in flagged or pid in superseded or pid in carried:
+                continue
+            if pid in citing:                          # the chase already fetched its citing papers: no new call
+                cited_by = [{"id": c, "title": papers.get(c, {}).get("title")} for c in citing[pid]]
+            elif exhausted or self.room("status") <= 0:
+                continue
+            else:
                 try:
-                    res = self.tools.search_papers(s["papers"][pid]["title"], None, 5, actor="code:status")
+                    cited_by = self.tools.get_citations(pid, actor="code:status")["cited_by"]
                 except BudgetExhausted:
                     exhausted = True
-                    break
-                preprint_checked.append(pid)                          # never the same title search twice
-                mine = tokens(s["papers"][pid]["title"])
-                for r in res["results"]:
-                    theirs = tokens(r.get("title"))
-                    if (r["id"] != pid and not PREPRINT_RE.search(r.get("venue") or "") and mine and theirs
-                            and len(mine & theirs) / len(mine | theirs) >= 0.6):
-                        superseded[pid] = r["id"]             # skeleton: title match only (no first-author check)
-                        break
-        for pid in inc:
-            if pid in flagged or pid in superseded or pid in carried or exhausted or self.room("status") <= 0:
-                continue
-            try:
-                cites = self.tools.get_citations(pid, actor="code:status")
-            except BudgetExhausted:
-                exhausted = True
-                continue
+                    continue
             per_paper.add(pid)
-            for c in cites["cited_by"]:
+            for c in cited_by:
                 if NOTICE_RE.search(c.get("title") or ""):
                     flagged[pid] = (c["id"], c["title"], "get_citations")
-        status_crit = next((c["id"] for c in crit["criteria"] if c["field"] == "status" and c["kind"] == "exclude"), None)
         unchecked = []
         latest_now = latest_decisions(decisions, version)
         for pid in inc:
@@ -686,8 +781,8 @@ class Pipeline:
                 # No new calls and no new status entry, but a status exclusion added since (a new criteria
                 # version) still applies to the carried-forward result.
                 prior = status[pid]
-                if (status_crit and prior["result"] in STATUS_FLAGS
-                        and (latest_now.get(pid) or {}).get("verdict") != "exclude"):
+                status_crit = status_criterion(crit, prior["result"])
+                if status_crit and (latest_now.get(pid) or {}).get("verdict") != "exclude":
                     found = ("Journal version found" if prior["result"] == "superseded" else "Notice found")
                     self.add_decision(s, decisions, "code:status", paper_id=pid, criteria_version=version,
                                       actor="status", verdict="exclude", criterion_id=status_crit,
@@ -698,6 +793,7 @@ class Pipeline:
             if pid in superseded:
                 check = StatusCheck(paper_id=pid, checked_turn=s["turn"], result="superseded", method="title_search",
                                     evidence_id=superseded[pid])
+                status_crit = status_criterion(crit, "superseded")
                 if status_crit:
                     self.add_decision(s, decisions, "code:status", paper_id=pid, criteria_version=version,
                                       actor="status", verdict="exclude", criterion_id=status_crit,
@@ -709,6 +805,7 @@ class Pipeline:
                 kind = ("expression_of_concern" if "concern" in low else "withdrawal" if "withdraw" in low
                         else "retraction")
                 check = StatusCheck(paper_id=pid, checked_turn=s["turn"], result=kind, method=method, evidence_id=nid)
+                status_crit = status_criterion(crit, kind)
                 if status_crit:
                     self.add_decision(s, decisions, "code:status", paper_id=pid, criteria_version=version,
                                       actor="status", verdict="exclude", criterion_id=status_crit,
@@ -729,10 +826,93 @@ class Pipeline:
         elif short:
             notes.append("Status covered only by the notice sweep (the budget ran short) for: " + ", ".join(short))
         return {"status": status, "decisions": decisions, "notes": notes, "budget_exhausted": exhausted,
-                "sweeps_run": sweeps_run, "notices": notices, "preprint_checked": preprint_checked}
+                "sweeps_run": sweeps_run, "notices": notices, "preprint_checked": preprint_checked,
+                "preprint_pending": pending, "papers": papers}
+
+    def _first_author(self, pid, papers) -> str | None:
+        """The first author's key, from the full record: opened from the status share when the agent hasn't
+        opened it yet. Raises BudgetExhausted when no call is left."""
+        known = papers.get(pid)
+        if known and known["seen_level"] == "full":
+            return first_author_key(known.get("authors"))
+        if self.room("status") <= 0:
+            raise BudgetExhausted(self.tools.used, self.tools.cap - self.tools.reserve, "get_paper")
+        rec = self.tools.get_paper(pid, actor="code:status")
+        if pid in papers:                              # a paper the agent already has: keep the record it opened
+            self.upsert(papers, pid, "full", rec.get("title"), rec.get("year"), rec.get("venue"), record=rec)
+        return first_author_key(rec.get("authors"))
+
+    def _preprint_check(self, inc, papers, flagged, carried, preprint_checked, pending, notes, exhausted):
+        """§4.1: one title search per preprint-like included paper (never repeated). A result with title token
+        Jaccard >= 0.6 that isn't itself a preprint is its journal version only if the two share a first author,
+        compared from the full records (opened from the status share). With no call left for them, the paper
+        isn't marked superseded: the pair waits in preprint_pending and is listed as what's left."""
+        superseded = {}
+        todo = [p for p in inc if p in pending and p not in flagged] + [
+            p for p in inc if papers[p]["preprint_like"] and p not in flagged and p not in carried
+            and p not in preprint_checked and p not in pending]
+        for pid in todo:
+            if pid in pending:                         # title search done on an earlier turn; authors still to compare
+                matches = [pending[pid]]
+            else:
+                if exhausted or self.room("status") <= 0:
+                    break
+                try:
+                    res = self.tools.search_papers(papers[pid]["title"], None, 5, actor="code:status")
+                except BudgetExhausted:
+                    exhausted = True
+                    break
+                preprint_checked.append(pid)           # never the same title search twice
+                mine = tokens(papers[pid]["title"])
+                matches = [r["id"] for r in res["results"] if r["id"] != pid
+                           and not PREPRINT_RE.search(r.get("venue") or "")
+                           and jaccard(mine, tokens(r.get("title"))) >= TITLE_MATCH]
+            for cand in matches:
+                try:
+                    a = self._first_author(pid, papers)
+                    b = self._first_author(cand, papers)
+                except BudgetExhausted:
+                    pending[pid] = cand
+                    exhausted = exhausted or self.tools.available() <= 0
+                    break
+                pending.pop(pid, None)
+                if a is None or b is None:             # a record without authors: can't be confirmed
+                    notes.append(f"possible journal version of {pid}: {cand} (authors not compared)")
+                    break
+                if a == b:
+                    superseded[pid] = cand
+                    break
+        for pid, cand in pending.items():
+            if pid in inc:
+                note = f"possible journal version of {pid}: {cand} (authors not compared)"
+                if note not in notes:
+                    notes.append(note)
+        return superseded, exhausted
 
     # ---------- coverage ----------
-    def coverage(self, s):
+    def expected_papers(self, s) -> list[dict]:
+        """Papers the user named at G2 (expect_paper), matched by title against the papers already seen (no
+        search; looking them up is a §4.1 stretch item): the exact title, else a title containing the name or
+        contained in it, else the title containing the most of the name's words (at least 80%, ties by title
+        token Jaccard). Verdict: the latest decision under the active version, not_screened if seen but
+        undecided, not_found if nothing matches."""
+        latest = latest_decisions(s["decisions"], s["active_version"])
+        out = []
+        for named in s.get("expected_named") or []:
+            name = norm(named["title"])
+            pid = next((p for p, v in s["papers"].items() if norm(v["title"]) == name), None)
+            pid = pid or next((p for p, v in sorted(s["papers"].items())
+                               if name and (name in norm(v["title"]) or norm(v["title"]) in name)), None)
+            want = tokens(name) - TITLE_STOP
+            if pid is None and want:
+                scored = sorted((-len(want & tokens(v["title"])) / len(want),
+                                 -jaccard(want, tokens(v["title"]) - TITLE_STOP), p) for p, v in s["papers"].items())
+                pid = scored[0][2] if scored and -scored[0][0] >= NAMED_MATCH else None
+            verdict = "not_found" if pid is None else latest[pid]["verdict"] if pid in latest else "not_screened"
+            out.append({"named": named["title"], "paper_id": pid, "verdict": verdict})
+        return out
+
+    def coverage_report(self, s) -> CoverageReport:
         version = s["active_version"]
         latest = latest_decisions(s["decisions"], version)
         inc = {p for p, d in latest.items() if d["verdict"] == "include"}
@@ -740,16 +920,18 @@ class Pipeline:
         seen = {"full": 0, "snippet": 0, "title": 0}
         for p in s["papers"].values():
             seen[p["seen_level"]] += 1
-        cited = {}
+        cited = {}                                     # expected-paper check: included papers citing each id
         for seed, refs in s["chased"].items():
             if seed in inc:
-                for r in refs:
+                for r in set(refs):
                     cited[r] = cited.get(r, 0) + 1
+        min_citers = self.budget["chase"]["expected_paper_min_citers"]
         freq = [{"paper_id": p, "cited_by_included": n,
                  "verdict": latest[p]["verdict"] if p in latest else "not_screened",
                  "criterion_id": latest[p].get("criterion_id") if p in latest else None}
-                for p, n in sorted(cited.items()) if n >= 2 and p not in inc]
+                for p, n in sorted(cited.items()) if n >= min_citers and p not in inc]
         freq = [f for f in freq if f["verdict"] != "include"]
+        citing = s.get("citing") or {}
         st = {"checked": [], "sweep_only": [], "flags": [], "unchecked": []}
         for p in sorted(inc):
             r = (s["status"].get(p) or {"result": "unchecked"})["result"]
@@ -760,14 +942,19 @@ class Pipeline:
             by_v[d["verdict"]] = by_v.get(d["verdict"], 0) + 1
             if d.get("basis"):
                 by_b[d["basis"]] = by_b.get(d["basis"], 0) + 1
-        report = CoverageReport(
+        searched = {i for q in s["queries"] if q["state"] == "run" and q.get("result") for i in q["result"]["ids"]}
+        return CoverageReport(
             queries=[{"id": q["id"], **{k: q["result"][k] for k in ("total_matches", "returned", "truncated")}}
                      for q in run_q],
             seen=seen, screening={"by_verdict": by_v, "by_basis": by_b},
-            chase={"references_of": sorted(s["chased"]), "citations_of": [],
-                   "new_papers": sorted({r for refs in s["chased"].values() for r in refs}
-                                        - {i for q in run_q for i in q["result"]["ids"]})},
-            frequently_cited_not_included=freq, status=st, left_undone=list(s["notes"]))
+            chase={"references_of": sorted(s["chased"]), "citations_of": sorted(citing),
+                   "new_papers": sorted({r for refs in [*s["chased"].values(), *citing.values()] for r in refs}
+                                        - searched)},
+            frequently_cited_not_included=freq, status=st, expected_papers=self.expected_papers(s),
+            left_undone=list(dict.fromkeys(s["notes"])))
+
+    def coverage(self, s):
+        report = self.coverage_report(s)
         self.L(s, "coverage_report", "code:coverage", report)
         return {"coverage": report.model_dump(mode="json")}
 
@@ -804,7 +991,8 @@ class Pipeline:
         crit, version = self.active(s), s["active_version"]
         outline = s["outline_draft"]
         gate = paper_set_gate(s["turn"], s["g2_round"], version, crit, s["papers"], s["decisions"], s["status"],
-                              outline, s["coverage"], self.tools.state(), s["queries"], s["chased"], s["scope"])
+                              outline, s["coverage"], self.tools.state(), s["queries"], s["chased"], s["scope"],
+                              citing=s.get("citing") or {})
         resp, problem = self._gate_response(s, gate, s["g2_round"])
         self._log_gate(s, gate, resp, problem)
         edits = [e.model_dump(mode="json") for e in resp.edits]
@@ -824,18 +1012,26 @@ class Pipeline:
             outline["source"] = "gate"
         gates = s["gates_this_turn"] + (1 if s["g2_round"] == 1 else 0)
         expected = [e for e in edits if e["op"] == "expect_paper"]
-        if expected and s["g2_round"] < MAX_ROUNDS:                # an expected paper named: round 2
-            for e in expected:
-                text = " ".join(x for x in (e["value"]["title"], e["value"].get("author")) if x)
-                q = Query(id=f"Q{len(queries) + 1}", text=text, purpose="expected-paper", criteria_version=version,
-                          proposed_by="user", state="approved")
-                self.L(s, "query", "code:gate", q)
-                queries.append(q.model_dump(mode="json"))
+        # A named paper is matched against the papers already seen (coverage.expected_papers); no search is run.
+        named = list(s.get("expected_named") or [])
+        for e in expected:
+            value = {"title": e["value"]["title"], "author": e["value"].get("author")}
+            if norm(value["title"]) not in {norm(x["title"]) for x in named}:
+                named.append(value)
+        if expected and s["g2_round"] < MAX_ROUNDS:                # an expected paper named: round 2 shows the match
             return {"decisions": decisions, "scope": scope, "queries": queries, "outline_draft": outline,
-                    "g2_round": s["g2_round"] + 1, "gates_this_turn": gates, "g2_next": "retrieve"}
+                    "expected_named": named, "g2_round": s["g2_round"] + 1, "gates_this_turn": gates,
+                    "g2_next": "coverage"}
+        coverage = s["coverage"]
         if expected:
-            notes.append("Expected papers named in the second round weren't looked up: " +
-                         "; ".join(e["value"]["title"] for e in expected))
+            report = self.coverage_report({**s, "decisions": decisions, "expected_named": named})
+            self.L(s, "coverage_report", "code:gate", report)
+            coverage = report.model_dump(mode="json")
+            now = {norm(e["value"]["title"]) for e in expected}
+            notes.append("Papers named at the last paper-set round (matched, not shown again): " + "; ".join(
+                f"\"{x['named']}\": " + (f"{x['paper_id']} ({x['verdict']})" if x["paper_id"]
+                                         else "not found among the papers seen")
+                for x in coverage["expected_papers"] if norm(x["named"]) in now))
             self._auto_after_rounds(s, gate.gate_id)
         latest = latest_decisions(decisions, version)
         ps = PaperSetVersion(version=len(s["paper_sets"]) + 1, criteria_version=version, included=inc,
@@ -847,7 +1043,7 @@ class Pipeline:
         self.L(s, "outline", "code:gate", OutlineVersion(**outline))
         return {"decisions": decisions, "scope": scope, "queries": queries, "notes": notes, "gates_this_turn": gates,
                 "paper_sets": s["paper_sets"] + [ps.model_dump(mode="json")], "outlines": s["outlines"] + [outline],
-                "outline_draft": None, "g2_next": "draft"}
+                "outline_draft": None, "g2_next": "draft", "expected_named": named, "coverage": coverage}
 
     # ---------- draft ----------
     def _evidence(self, paper: dict) -> list[dict]:
@@ -1022,12 +1218,18 @@ class Pipeline:
             q = cov.get("queries", [])
             st = cov.get("status", {})
             searches = ", ".join("{} ({} of {})".format(x["id"], x["returned"], x["total_matches"]) for x in q)
+            truncated = [x["id"] for x in q if x["truncated"]]
+
+            def ids(key):
+                return ": " + ", ".join(f"[{p}]" for p in st[key]) if st.get(key) else ""
             parts.append("## Methods and coverage\n"
-                         f"Searches: {searches or 'none'}. "
-                         f"Papers seen: {cov['seen']['full']} full records, {cov['seen']['snippet']} snippets, "
-                         f"{cov['seen']['title']} titles only. Status: {len(st.get('checked', []))} checked one by one, "
-                         f"{len(st.get('sweep_only', []))} covered only by the notice sweep, "
-                         f"{len(st.get('unchecked', []))} unchecked."
+                         f"Searches: {searches or 'none'}"
+                         + (f"; truncated (more matches than returned): {', '.join(truncated)}. " if truncated
+                            else "; none truncated. ")
+                         + f"Papers seen: {cov['seen']['full']} full records, {cov['seen']['snippet']} snippets, "
+                         f"{cov['seen']['title']} titles only. Status: {len(st.get('checked', []))} checked one by one; "
+                         f"{len(st.get('sweep_only', []))} covered only by the notice sweep{ids('sweep_only')}; "
+                         f"{len(st.get('unchecked', []))} unchecked{ids('unchecked')}."
                          + (" Frequently cited but not included: " + ", ".join(
                              f"[{f['paper_id']}]" for f in cov["frequently_cited_not_included"]) + "."
                             if cov.get("frequently_cited_not_included") else ""))

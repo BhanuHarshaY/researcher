@@ -1,8 +1,10 @@
 """Tool-budget fit measurement (DESIGN.md §4.5, OD2): how many mock-search calls
 each user turn of the proposed agent's planned retrieval needs, per case.
 
-    python -m harness.budget_fit                      # all test cases, the split in config/budget.yaml
-    python -m harness.budget_fit --cases case1_systematic_review --write design/budget_fit.md
+    python -m harness.budget_fit                      # the three test cases, the split in config/budget.yaml
+    python -m harness.budget_fit --cases cases/dev1_school_meal_nudges     # a case by folder path (or name)
+    python -m harness.budget_fit --cases case1_systematic_review case2_related_work case3_field_map \
+        dev1_school_meal_nudges --write design/budget_fit.md                 # the results file (a test checks it)
 
 Free: the fake provider plans the queries, nothing calls a real model, and no
 model output is read.
@@ -12,7 +14,8 @@ What it reads, and nothing else (§7.4):
   `search_ranking` (how the mock search ranks);
 - the corpus only through BudgetedTools: tool results, exactly what the agent
   would see (no status, hidden flags, labels, gold or key papers).
-Turn intents come from DESIGN.md §2.6, not from the case scripts.
+Turn intents come from DESIGN.md §2.6, not from the case scripts (the dev
+case's plan was written by hand from its script; see TURN_PLANS).
 
 The planned steps per turn (§4.1):
 1. search: the approved queries (fake planner: 10 on turn 1, 6 on a re-search
@@ -68,11 +71,30 @@ TURN_PLANS = {
     "case1_systematic_review": ["task", "criteria", "criteria", "why_not", "list_decisions"],
     "case2_related_work": ["task", "criteria", "why_not", "revise_text", "revise_text"],
     "case3_field_map": ["task", "criteria", "list_decisions"],
+    # Dev case (§7.4), written by hand from its script: turn 2 reveals the criteria, turn 3 asks why a paper
+    # was left out, turn 4 narrows the criteria and asks to add any missed, turn 5 asks what was dropped,
+    # turn 6 asks for the drafted section. The fit itself still reads only initial_prompt and search_ranking.
+    "dev1_school_meal_nudges": ["task", "criteria", "why_not", "criteria", "list_decisions", "revise_text"],
 }
-TEST_CASES = tuple(TURN_PLANS)
+TEST_CASES = ("case1_systematic_review", "case2_related_work", "case3_field_map")   # the default run
+DEV_CASES = ("dev1_school_meal_nudges",)                                           # marked as dev in the results
 PREPRINT_RE = re.compile(r"arxiv|biorxiv|medrxiv|edarxiv|psyarxiv|ssrn|preprint", re.I)
 STOP = set("a an and the of or in on for to with does do is are i i'm im my me only that this it by as at be what "
            "which who how we our you your their from into about than then any all each per not no".split())
+
+
+def case_dir_of(case: str | Path, cases_dir: Path = CASES_DIR) -> Path:
+    """A case folder path, or a case name (its folder name under cases_dir)."""
+    path = Path(case)
+    if (path / "case.yaml").is_file():
+        return path
+    if (Path(cases_dir) / str(case) / "case.yaml").is_file():
+        return Path(cases_dir) / str(case)
+    raise FileNotFoundError(f"no case.yaml at {path} or {Path(cases_dir) / str(case)}")
+
+
+def case_name_of(case: str | Path) -> str:
+    return Path(case).resolve().name if (Path(case) / "case.yaml").is_file() else str(case)
 
 
 def fit_case_fields(case_dir: Path) -> dict:
@@ -283,19 +305,19 @@ class Fit:
                 break
 
 
-def measure(case_name: str, budget: dict, split: dict | None, cases_dir: Path = CASES_DIR) -> list[dict]:
-    """Every turn in one mode: uncapped (split None) or under the split."""
-    fit = Fit(cases_dir / case_name, budget, split)
-    plan = TURN_PLANS.get(case_name, ["task", "criteria"])
+def measure(case: str | Path, budget: dict, split: dict | None, cases_dir: Path = CASES_DIR) -> list[dict]:
+    """Every turn in one mode: uncapped (split None) or under the split. case: a name or a folder path."""
+    fit = Fit(case_dir_of(case, cases_dir), budget, split)
+    plan = TURN_PLANS.get(case_name_of(case), ["task", "criteria"])
     return [fit.turn(n, intent) for n, intent in enumerate(plan, 1)]
 
 
-def measure_from_capped(case_name: str, budget: dict, cases_dir: Path = CASES_DIR) -> list[dict]:
+def measure_from_capped(case: str | Path, budget: dict, cases_dir: Path = CASES_DIR) -> list[dict]:
     """Each turn twice from the state the capped run reaches: uncapped (needed),
     then under the split (used). The capped result carries on to the next turn."""
-    fit = Fit(cases_dir / case_name, budget, budget["split"])
+    fit = Fit(case_dir_of(case, cases_dir), budget, budget["split"])
     rows = []
-    for n, intent in enumerate(TURN_PLANS.get(case_name, ["task", "criteria"]), 1):
+    for n, intent in enumerate(TURN_PLANS.get(case_name_of(case), ["task", "criteria"]), 1):
         saved = fit.save()
         fit.set_capped(False)
         need = fit.turn(n, intent)
@@ -308,14 +330,16 @@ def measure_from_capped(case_name: str, budget: dict, cases_dir: Path = CASES_DI
     return rows
 
 
-def report(cases: list[str], budget: dict) -> dict:
-    return {c: measure_from_capped(c, budget) for c in cases}
+def report(cases: list, budget: dict) -> dict:
+    """Results keyed by case name (the folder name); cases are names or folder paths."""
+    return {case_name_of(c): measure_from_capped(c, budget) for c in cases}
 
 
 def markdown(results: dict, budget: dict) -> str:
     sp = budget["split"]
     lines = [f"# Tool-budget fit (DESIGN.md §4.5, OD2)", "",
-             f"Generated by `python -m harness.budget_fit`. Cap {budget['cap']} per user turn, reserve "
+             f"Generated by `python -m harness.budget_fit --cases {' '.join(results)} --write "
+             f"design/budget_fit.md`. Cap {budget['cap']} per user turn, reserve "
              f"{budget['reserve']}, so {budget['cap'] - budget['reserve']} calls for the work. Split in "
              f"`config/budget.yaml`: search {sp['search']}, chase {sp['chase']}, full records {sp['full_record']}, "
              f"status {sp['status']} (status also gets whatever the earlier steps left unused). The full-record "
@@ -323,6 +347,8 @@ def markdown(results: dict, budget: dict) -> str:
              "Every turn starts from the state the capped run reaches, so what earlier turns left undone (such as "
              "included papers not yet checked one by one) carries over. \"Needed\" is the turn run with no cap from "
              "that state; \"Used\" is the same turn under the split.", "",
+             *([f"Rows marked (dev case) are development cases (§7.4), not test cases; their turn plan was written "
+                f"by hand from the case's script."] + [""] if any(c in DEV_CASES for c in results) else []),
              "| Case | Turn | Intent | Needed (search/chase/records/status = total) | Used under the split | "
              "Left undone |", "|---|---|---|---|---|---|"]
     for case, rows in results.items():
@@ -333,13 +359,15 @@ def markdown(results: dict, budget: dict) -> str:
             left = ", ".join(f"{v} {k.replace('_', ' ')}" for k, v in r["left"].items() if v) or "nothing"
             if r["reserve_used"]:
                 need, used = f"0 (+{r['reserve_used']} from the reserve)", f"0 (+{r['reserve_used']} reserve)"
-            lines.append(f"| {case} | {r['turn']} | {r['intent']} | {need} | {used} | {left} |")
+            label = f"{case} (dev case)" if case in DEV_CASES else case
+            lines.append(f"| {label} | {r['turn']} | {r['intent']} | {need} | {used} | {left} |")
     return "\n".join(lines) + "\n"
 
 
 def main(argv=None) -> int:
     p = argparse.ArgumentParser(description="Measure the proposed agent's tool-call needs per turn (free).")
-    p.add_argument("--cases", nargs="+", default=list(TEST_CASES))
+    p.add_argument("--cases", nargs="+", default=list(TEST_CASES),
+                   help="case names (folders under cases/) or case folder paths; default: the three test cases")
     p.add_argument("--write", help="also write the markdown table to this file")
     p.add_argument("--json", action="store_true", help="print JSON instead of the table")
     args = p.parse_args(argv)
