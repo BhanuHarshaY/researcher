@@ -23,7 +23,7 @@ from harness.survey.survey import LIKERT, LIKERT_MAX, LIKERT_MIN, NASA_TLX
 
 from .cards import render_gate_card, restore_response, submitted_response
 from .session import DONE, UISession, turn_activity
-from .survey_form import CHOICE_LABELS, SKIP, STUDY_SESSIONS, TLX_CHOICES, survey_answers
+from .survey_form import CHOICE_LABELS, SKIP, STUDY_SESSION_ARGS, STUDY_SESSIONS, TLX_CHOICES, survey_answers
 
 GATE_PREFIXES = ("gplan-", "gpaper_set-")
 PAID_PROVIDERS = {"anthropic", "gemini"}
@@ -32,7 +32,7 @@ PAID_PROVIDERS = {"anthropic", "gemini"}
 # ---------- the one session of this server process ----------
 @st.cache_resource
 def _shared() -> dict:
-    return {"state": None, "lock": threading.RLock()}
+    return {"state": None, "lock": threading.RLock(), "started": 0}
 
 
 def _state() -> dict | None:
@@ -100,13 +100,20 @@ def _setup(defaults: dict) -> None:
         st.caption(f"The first message is fixed and is sent for you. Then type your messages. "
                    f"Send {DONE} when you are finished. At most {MAX_USER_TURNS} messages.")
     sessions = list(STUDY_SESSIONS)
-    study = st.radio("User study", sessions, horizontal=True,
-                     index=_index(sessions, defaults.get("study_session"), 0),
-                     help="Study session 2 adds the comparison question (study addendum) after the survey")
-    if st.button("Start session", type="primary"):
+    # --study-session preselects only the server's first session: the next participant's session
+    # number is different, so it is picked again (no stale preset to forget).
+    preset = STUDY_SESSION_ARGS.get(str(defaults.get("study_session"))) if not _shared()["started"] else None
+    study = st.radio("User study (required)", sessions, horizontal=True,
+                     index=sessions.index(preset) if preset else None,
+                     help="Recorded in survey.json. Study session 2 adds the comparison question "
+                          "(study addendum) after the survey.")
+    if study is None:
+        st.caption("Pick the study session before starting: it decides whether the comparison question is asked.")
+    if st.button("Start session", type="primary", disabled=study is None):
         with _lock():
             shared = _shared()
             if shared["state"] is None:  # another tab may have started one meanwhile
+                shared["started"] += 1
                 _clear_gate_state()
                 shared["state"] = {
                     "session": UISession(case, agent, models, study_session=STUDY_SESSIONS[study]).start(),

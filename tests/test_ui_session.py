@@ -112,17 +112,22 @@ class TestFakeSession(unittest.TestCase):
             survey = json.loads((run_dir / "survey.json").read_text(encoding="utf-8"))
             notes = (run_dir / "interview_notes.md").read_text(encoding="utf-8")
             addendum = json.loads((run_dir / "addendum.json").read_text(encoding="utf-8"))
+            study = json.loads((run_dir / "study.json").read_text(encoding="utf-8"))
             self.assertTrue((run_dir / "cost.json").exists())
 
-        self.assertEqual((survey["participant_id"], survey["completed"]), ("P-é01", True))
+        self.assertEqual((survey["participant_id"], survey["completed"]), ("P-É01", True))   # normalised
+        self.assertEqual(survey["study_session"], 2)
         self.assertEqual(survey["nasa_tlx"]["mental_demand"], 40)
         self.assertIsNone(survey["nasa_tlx"]["effort"])                   # skipped
         self.assertEqual([x["response"] for x in survey["likert"]][:2], [6, None])
         self.assertEqual(survey["scores"]["item6_reversed"], 6)
-        self.assertIn("P-é01", notes)
+        self.assertIn("P-É01", notes)
         self.assertEqual(survey["skipped"], ["effort", "likert_8"])       # in question order
         self.assertEqual((addendum["participant_id"], addendum["choice"], addendum["preferred_agent"]),
-                         ("P-é01", "session_1", "baseline"))
+                         ("P-É01", "session_1", "baseline"))                # no session 1 run: the other agent
+        self.assertEqual(addendum["session_1_problems"], ["no study session 1 run found for this participant"])
+        self.assertEqual(study, {"study_session": 2, "participant_id": "P-É01", "case": "_toy", "agent": "proposed",
+                                 "ended": "done", "survey": "completed"})
         self.assertEqual((addendum["agent"], addendum["case"]), ("proposed", "_toy"))
 
         self.assertEqual((config["mode"], config["agent"], config["provider"]), ("human", "proposed", "fake"))
@@ -155,6 +160,7 @@ class TestFakeSession(unittest.TestCase):
             run_dir, traj, types = run_files(item)
             self.assertTrue((run_dir / "cost.json").exists())
             self.assertFalse((run_dir / "survey.json").exists())
+            self.assertFalse((run_dir / "study.json").exists())       # not a study session
         self.assertNotIn("survey", seen)                                  # no survey after a stop
         self.assertEqual((item["ok"], item["aborted"]), (False, "end_session"))
         aborted = [e for e in traj if e["type"] == "user_aborted"]

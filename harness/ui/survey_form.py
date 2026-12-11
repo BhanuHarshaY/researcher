@@ -5,11 +5,13 @@ and skips are recorded.
 from __future__ import annotations
 
 from harness.survey.addendum import CHOICES
-from harness.survey.survey import LIKERT, NASA_TLX, likert_key
+from harness.survey.survey import LIKERT, NASA_TLX, likert_key, normalize_participant_id
 
 SKIP = "Skip"
 TLX_CHOICES = list(range(0, 101, 5))
 STUDY_SESSIONS = {"Not a study session": None, "Study session 1": 1, "Study session 2": 2}
+# --study-session values (app.py) -> the setup page's choice
+STUDY_SESSION_ARGS = {"none": "Not a study session", "1": "Study session 1", "2": "Study session 2"}
 CHOICE_LABELS = [label for _v, label in CHOICES]
 
 
@@ -20,7 +22,7 @@ def survey_answers(participant_id: str, tlx: dict, likert: dict,
     addendum (session 2 only): {"choice": label | SKIP | None, "reason": str,
     "skip_reason": bool}."""
     problems, skipped = [], []
-    pid = (participant_id or "").strip()
+    pid = normalize_participant_id(participant_id)
     if not pid:
         problems.append("Participant ID")
     for key, label, *_ in NASA_TLX:
