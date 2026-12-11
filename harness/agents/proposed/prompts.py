@@ -63,7 +63,9 @@ PROMPTS = {
                    "or misattributed (with the paper it belongs to).",
     "answer_from_log": "Answer the researcher's question from the facts given, which come from the screening "
                        "log. Say what each decision was based on. Add no facts. If a fact says a paper hadn't been "
-                       "seen before and was found and screened just now, say exactly that.",
+                       "seen before and was found and screened just now, say exactly that. When the facts compare "
+                       "two paper sets, name every paper that left the set: the dropped ones, then separately the "
+                       "ones still to decide, which were not dropped and are never called dropped.",
     "respond": "Write a short opening for the reply to the researcher: what was done this turn and what needs "
                "their attention. The report itself follows your opening.",
 }

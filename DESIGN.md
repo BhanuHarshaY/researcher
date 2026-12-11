@@ -1340,6 +1340,7 @@ to an old one. Until Dec 2, owners may adjust their "owner default" decisions
 | 9 Dec 2026 | Retrieval (below): citation chasing is its own step after the first screening pass, only on turns that ran searches; G2's expected-paper round matches papers already seen, with no search; the title-level screening rule (a title can justify an exclude, never an include); which status criterion a status exclusion cites | Building retrieval (Phase 1, task P1) | Pending team review |
 | 10 Dec 2026 | Scope (below): one rule for a category's scope, shared by the agent and the interface (`harness/scope.py`); a scope criterion in every version with categories, and out-of-scope papers excluded under it by a user decision. Also a `route` trajectory event and UTF-8 run files in `harness/recorder.py` | Orchestration (Phase 1, task P2): out-of-scope papers must be excludes to be listed as outside scope | Pending team review |
 | 10 Dec 2026 | Screener replies checked paper by paper (below): a reply that fails the schema is salvaged verdict by verdict, over-long quotes and rationales are trimmed and logged as `screener_fix`, and only failed papers are retried; screeners also see the venue | Recall (Phase 1, task P3 part A): one over-long quote voided a 19-paper resolve batch on dev1 | Pending team review |
+| 10 Dec 2026 | Steering (below): when re-search runs (a facet criterion added or changed, a request for missed papers, or a G1 facet edit, re-planned in round 2); the partial re-screen picked when G1 approves, with unsure papers carried; the researcher's own decisions stand; the paper-set diff | Steering (Phase 1, task P3 part B) | Pending team review |
 
 ### 2 Dec 2026: Contracts v1 clarifications
 
@@ -1783,3 +1784,61 @@ whole reply. The screener contracts are unchanged.
    authors and DOI once the full record is open, so criteria on the type of
    publication can be checked. The venue isn't seen text, so an exclusion
    based on it quotes the title (basis `title`).
+
+### 10 Dec 2026: Steering (§4.3)
+
+**Status: pending team review** (`feat/agents-steering`, part B). These are
+where the code goes beyond or departs from §4.3's must-haves. The contracts are
+unchanged.
+
+1. **When re-search runs.** §4.3: "if the change adds or narrows a facet, or
+   the user asks for missed papers". Code can't tell narrowing from widening,
+   so re-search runs when a facet criterion (field design, population,
+   intervention, comparator, outcome or date) is added or changed, or when
+   the message also asks for papers (a `task` intent). A status, scope or
+   other criterion alone doesn't trigger it.
+2. **G1 edits re-plan.** Criteria edited at G1 go back through `criteria` and
+   `steer` (§2.4's round 2). If an edit touched a facet criterion, or round 1
+   planned no searches but the edited version needs them, `plan_queries`
+   proposes searches in round 2 of the same G1. Queries already proposed that
+   turn count toward the search share and aren't proposed twice.
+3. **The partial re-screen is picked when G1 approves the version,** not before
+   G1, so round-2 edits are included. Per paper, from its latest decision under
+   the previous version:
+   - **Included:** screened again, but shown only the added or changed
+     criteria (same screeners, adaptive rule and paper-by-paper checks). If
+     nothing was added or changed, it is carried forward.
+   - **Excluded, deciding criterion untouched:** carried forward. If the
+     criterion was removed **or changed**, it is re-screened in full; every
+     change counts as possibly relaxed (§4.3 says "removed or relaxed").
+   - **Unsure:** carried forward with `carried_from`, and `resolve` may open
+     it. A paper the budget left unsure carries its last screening decision,
+     because a carried decision can't have the reason `budget_exhausted`.
+   - **Excluded by scope:** carries the decision the scope exclusion
+     superseded, and scope is applied again under the new version.
+4. **The researcher's own decisions stand** (not in §4.3). A G2 move, or a
+   "no" at the add-paper gate, is logged again under the new version as a
+   `user` decision with `carried_from`, and isn't screened again.
+   - **The exception:** if the change directly contradicts it, the paper is
+     re-screened in full. The one case code can detect is a move to exclude
+     whose cited criterion was removed.
+   - **Include moves:** they always stand.
+   - **Scope edits:** these persist through the shared scope rule (10 Dec scope
+     entry).
+5. **The paper-set diff** is between the last two approved paper sets, so a
+   set approved at the add-paper gate counts. It lists:
+   - kept papers;
+   - dropped papers, with criterion, quote and basis, or the rationale;
+   - added papers, with the query or citation list that found them;
+   - unsure papers, split into "the budget ran out" and "needs its full
+     record".
+
+   A paper the budget left unsure is never listed as dropped. After a criteria
+   change, the reply shows the diff and names every dropped id. "What did you
+   drop" answers from the same diff, with no tool calls. Code checks that the
+   answer names every paper that left the set, in its group: each dropped id
+   where it speaks of dropping or excluding, and each still-to-decide id
+   separately, never as a drop. On a failed check it retries once, then uses
+   the code-made answer (the facts, one per line). The `answer_from_log`
+   prompt gains one sentence asking for the two groups.
+   `RunLog.paper_set_diff()` computes it from `log.jsonl`.

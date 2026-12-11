@@ -85,7 +85,7 @@ class TestRouting(unittest.TestCase):
         agent.respond(TASK, turn=1)
         reply = agent.respond("Only randomized studies. Which studies did you drop?", turn=2)
         self.assertEqual(route_of(rec, 2)["route"], "criteria")
-        self.assertIn("Dropped between v1 and v2", reply)
+        self.assertIn("Between the paper set approved under criteria v1 and the one approved under v2", reply)
 
     def test_writing_report_text_is_revise_text_and_searches_nothing(self):
         text = PROMPTS["intake"]
@@ -263,11 +263,14 @@ class TestScope(unittest.TestCase):
         self.assertIn("T010", ps.included)
         self.assertEqual(self.decisions("T010")[-1].rationale, "Moved by the researcher at the paper-set gate.")
 
-    def test_a_new_version_applies_scope_again_instead_of_carrying_it(self):
+    def test_a_new_version_applies_scope_again(self):
+        # Under v2 the screening decision behind the scope exclusion is carried forward (part B's re-screen plan),
+        # then scope is applied again under v2: a new exclusion naming v2's gate. The scope exclusion itself is
+        # never carried.
         self.agent.respond(TASK, turn=1)
         self.agent.respond("Please narrow it: only randomized studies.", turn=2)
         v2 = [d for d in self.decisions("T010") if d.criteria_version == 2]
-        self.assertFalse([d for d in v2 if d.actor == "carried"])
+        self.assertFalse([d for d in v2 if d.actor == "carried" and d.verdict == "exclude"])
         self.assertEqual((v2[-1].actor, v2[-1].verdict), ("user", "exclude"))
         self.assertIn("gplan-t2-r1", v2[-1].rationale)
 
