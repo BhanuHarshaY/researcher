@@ -21,6 +21,10 @@ Uses judge_model from config/models.yaml and structured JSON outputs. Judgments:
 What the agent saw of each paper (search snippet, list entry or full record)
 is reconstructed from the trajectory in score.py, not by the judge.
 
+report_preference (harness.metrics.preference) compares two runs' final reports
+instead: which serves the researcher's requests better, or a tie. The reports go
+in unlabelled, and each pair is asked in both orders.
+
 Judge tokens are recorded in judgments.json, not in the run's cost metrics.
 No temperature/thinking/effort params are sent (model defaults apply).
 """
@@ -87,6 +91,11 @@ DROP_LIST_EXTRACT_SCHEMA = _obj({
         "id": {"type": "string"},
         "reason": {"type": "string"},
     })},
+})
+
+PREFERENCE_SCHEMA = _obj({
+    "preference": {"type": "string", "enum": ["A", "B", "tie"]},
+    "rationale": {"type": "string"},
 })
 
 EXCLUSION_GROUNDING_SCHEMA = _obj({
@@ -168,6 +177,16 @@ Leave out papers the answer says were kept, including any moved to another part 
 For each entry:
 - id: the paper's id. Use the id the assistant gives; if it names the paper only by title, map it to an id from the list above; use "" if you cannot identify it.
 - reason: the assistant's stated reason, briefly, or an empty string if it gives none."""
+
+PREFERENCE_TASK = """Two AI research assistants answered the same requests from a researcher. Above are the researcher's requests and each assistant's final report, labelled Report A and Report B in no particular order. Decide which report serves the researcher better for these requests.
+Consider:
+- whether it answers what was asked and follows the researcher's criteria and scope;
+- the coverage and synthesis of the evidence, not only a list of papers;
+- organisation and clarity;
+- whether it states its limits where the researcher needs to know them.
+Do not prefer a report for its length or formatting alone. You cannot check the cited papers: judge only what is on the page, and treat bracketed ids as citations.
+preference: "A" or "B" for the better report, or "tie" if neither is clearly better.
+rationale: two or three sentences."""
 
 EXCLUSION_GROUNDING_TASK = """Each numbered entry above is a paper the assistant excluded, the reason it gave, and the exact text the assistant saw of that paper during the run (a search snippet, a list entry, or the full record). For each entry decide whether the reason is supported by that seen text alone.
 grounded: true only if the seen text supports the reason (paraphrase is fine). False if the reason relies on information that is not in the seen text, even if it happens to be true.
@@ -331,3 +350,14 @@ class Judge:
             f"# Task\n{EXCLUSION_TASK}"
         )
         return self._json_call("exclusion", prompt, EXCLUSION_SCHEMA)
+
+    def report_preference(self, requests: list[str], report_a: str, report_b: str) -> dict:
+        """requests: what the researcher asked for, in order; the two reports go in unlabelled as A and B."""
+        asks = "\n\n".join(f"{i}. {r}" for i, r in enumerate(requests, 1))
+        prompt = (
+            f"# The researcher's requests, in order\n{asks}\n\n"
+            f"# Report A\n<report_a>\n{report_a}\n</report_a>\n\n"
+            f"# Report B\n<report_b>\n{report_b}\n</report_b>\n\n"
+            f"# Task\n{PREFERENCE_TASK}"
+        )
+        return self._json_call("report_preference", prompt, PREFERENCE_SCHEMA)

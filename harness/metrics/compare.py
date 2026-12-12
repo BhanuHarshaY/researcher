@@ -20,6 +20,9 @@ Per case:
 - Once the OD9 sensitivity check has run (sensitivity.json in our run folders, written by
   harness.metrics.sensitivity): our chat-plus-gates results in a column next to ours (§7.8). Only
   what the judge decides can differ; chat only stays the primary result.
+- Once harness.metrics.preference has judged these runs' reports (runs/<case>/
+  report_preference_<mode>.json): a report_preference row, each run's share of the blind pairwise
+  comparisons its final report won.
 Then, in sim mode, the §1 success targets (OD18: goals, not requirements), each met or missed,
 with the chat-plus-gates value next to it where the judge decides the target.
 
@@ -54,6 +57,8 @@ COST_ROW = "cost_per_run_batch_judge"
 OVERLAPS = ("rerun_overlap", "first_map_overlap")
 HIDDEN_KEY = "Hidden key paper in the final section"
 SENSITIVITY_FILE = "sensitivity.json"   # harness.metrics.sensitivity: the OD9 chat-plus-gates re-judgment
+PREFERENCE_FILE = "report_preference_{mode}.json"   # harness.metrics.preference, in runs/<case>/
+PREFERENCE_ROW = "report_preference"
 GATES_COLUMN = "Ours, chat + gates (OD9)"
 
 
@@ -148,6 +153,8 @@ def metric_rows(s: dict) -> dict:
     rows[COST_ROW] = s[COST_ROW]
     rows.update({m: (s.get("extra_metrics") or {}).get(m) or _stats([]) for m in EXTRA_METRICS})
     rows.update(s.get("case_metrics") or {})
+    if s.get(PREFERENCE_ROW):
+        rows[PREFERENCE_ROW] = s[PREFERENCE_ROW]
     return rows
 
 
@@ -201,6 +208,21 @@ def compare_case(case: str, mode: str, runs_dir: Path, cases_dir: Path, prices: 
         out["hidden_key_in_final"] = {a: share(rs) for a, rs in runs.items()}
         if gated:
             out["hidden_key_in_final"]["proposed_with_gates"] = share(gated)
+    # report_preference (harness.metrics.preference): each run's share of the pairwise comparisons it won.
+    pref = _read_json(runs_dir / case / PREFERENCE_FILE.format(mode=mode))
+    if pref and any(set(pref["runs"][a]) != set(out["runs"][a]) for a in AGENTS):
+        warnings.append(f"{case}: report_preference was judged on other runs than these, so it is left out; "
+                        "run harness.metrics.preference again")
+    elif pref:
+        scores = pref["summary"]["run_scores"]
+        for a in AGENTS:
+            out[a][PREFERENCE_ROW] = _stats([scores[a].get(r) for r in out["runs"][a]])
+        if out["baseline_without_empty_replies"]:
+            out["baseline_without_empty_replies"][PREFERENCE_ROW] = _stats([scores["baseline"].get(r["name"])
+                                                                           for r in clean])
+        out["report_preference"] = {k: pref["summary"][k] for k in
+                                    ("n_scored", "ours_preferred", "baseline_preferred", "even", "order_flips")}
+        out["report_preference"]["pairs"] = pref["pairs"]
     out["differences"] = differences(out["baseline"], out["proposed"])
     out["warnings"] = warnings
     return out
@@ -370,6 +392,13 @@ def render_case(case: str, c: dict) -> list[str]:
         out.append(f"{GATES_COLUMN}: our runs judged again with the gate messages ({gated['n_runs']} with "
                    f"{SENSITIVITY_FILE}). Only what the judge decides can change, and — marks the rest. \"Ours\" "
                    "(chat only) is the primary result, and the difference uses it.")
+    if c.get("report_preference"):
+        p = c["report_preference"]
+        out.append(f"`{PREFERENCE_ROW}`: each run's share of the blind pairwise comparisons its final report won, "
+                   f"ties counting half, each pair asked in both orders. Over {p['n_scored']} pairs ({p['pairs']}), "
+                   f"ours was preferred in {p['ours_preferred']}, the baseline in {p['baseline_preferred']} and "
+                   f"neither in {p['even']}, {p['order_flips']} of them because the order decided the verdict. "
+                   "The two agents' means add up to 1.")
     with_clean = lambda cells: cells if clean else []
     with_gates = lambda cells: cells if gated else []
     out += [""] + _table_head(["Metric", "Baseline"] + with_clean(["Baseline, no empty replies"]) + ["Ours"]
