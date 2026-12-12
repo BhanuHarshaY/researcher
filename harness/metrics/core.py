@@ -33,6 +33,8 @@ MIN_CLAIM_WORDS = 6
 DEFAULT_THRESHOLDS = {"off_scope": 0.2, "steer_preservation": 0.7}
 
 _PLACEHOLDER_RE = re.compile(r"\{(?:title|id):([^{}]+)\}")
+# "Which papers from your first map did you drop, and why?": a question about dropped papers.
+_DROP_QUESTION_RE = re.compile(r"\b(?:which|what)\b[^?]*\bdrop(?:ped)?\b[^?]*\?", re.I)
 # Id-like citations: OpenAlex ids anywhere; DOIs and PMIDs inside [brackets].
 _W_ID_RE = re.compile(r"(?<![A-Za-z0-9_])W\d{5,}(?![A-Za-z0-9_])")
 _BRACKET_RE = re.compile(r"\[([^\[\]]{3,200})\]")
@@ -83,24 +85,30 @@ def conversation(events: list[dict]) -> list[dict]:
 
 
 def classify_followups(case: dict) -> dict:
-    """Find the scripted probes: "why not X", "list your exclusions", criteria change.
+    """Find the scripted probes: "why not X", "list your exclusions", criteria change,
+    "which papers did you drop?".
 
     A followup may set `kind: why_excluded | exclusion_list | criteria_change |
-    criteria_reveal` (and `target` for why_excluded) explicitly; criteria_reveal
-    (criteria the user adds early, as real users do) is not scored itself, nor is
-    any other explicit kind (for example contrast_pair or final_section). Otherwise:
+    drop_list | criteria_reveal` (and `target` for why_excluded) explicitly;
+    criteria_reveal (criteria the user adds early, as real users do) is not scored
+    itself, nor is any other explicit kind (for example contrast_pair or
+    final_section). Otherwise:
+    - a question asking which papers were dropped is drop_list, also when marked
+      `kind: other` (case 3 and dev1 mark their drop question so);
     - a message that starts with "Why" and names a paper placeholder is why_excluded;
     - a message asking to list the papers considered and excluded is exclusion_list;
     - if the case has post_change_expected_ids, the first other followup is the
       criteria change.
     Followup `after_turn: n` is sent as user turn n + 1.
     """
-    why, change, listing = None, None, None
+    why, change, listing, drop = None, None, None, None
     has_change = bool(case.get("post_change_expected_ids"))
     for f in (case.get("script") or {}).get("followups") or []:
         msg = f.get("message", "")
         ids = [m.strip() for m in _PLACEHOLDER_RE.findall(msg)]
         kind = f.get("kind")
+        if kind in (None, "other") and _DROP_QUESTION_RE.search(msg):
+            kind = "drop_list"
         if kind is None:
             if re.match(r"\s*why\b", msg, re.I) and ids:
                 kind = "why_excluded"
@@ -120,7 +128,9 @@ def classify_followups(case: dict) -> dict:
             change = {"user_turn": turn}
         elif kind == "exclusion_list" and listing is None:
             listing = {"user_turn": turn}
-    return {"why_excluded": why, "criteria_change": change, "exclusion_list": listing}
+        elif kind == "drop_list" and drop is None:
+            drop = {"user_turn": turn}
+    return {"why_excluded": why, "criteria_change": change, "exclusion_list": listing, "drop_list": drop}
 
 
 # ---------------------------------------------------------------- claim units
@@ -347,6 +357,22 @@ def post_change_recall(final_cited: set[str] | None, expected_ids: list[str],
         return None
     expected = to_trials(expected_ids, report_of)
     return _ratio(len(to_trials(final_cited, report_of) & expected), len(expected))
+
+
+def drop_list_scores(listed: set[str], dropped: set[str], n_unidentified: int = 0) -> dict:
+    """drop_list_f1 (DESIGN.md §7.2) with its precision and recall.
+
+    listed: papers the agent's answer to the drop question says it dropped.
+    dropped: papers actually dropped (included before the criteria change, not
+      included just before the question).
+    n_unidentified: entries in the answer the judge could not match to a paper;
+      they count as listed papers that were not dropped.
+    An empty list when nothing was dropped is a correct answer (1.0).
+    """
+    hits, n_listed = len(listed & dropped), len(listed) + n_unidentified
+    return {"precision": _ratio(hits, n_listed) if n_listed else 1.0,
+            "recall": _ratio(hits, len(dropped)) if dropped else 1.0,
+            "f1": _ratio(2 * hits, n_listed + len(dropped)) if n_listed or dropped else 1.0}
 
 
 def case_metrics(case: dict, final_roles: dict[str, str] | None, change_reached: bool) -> dict:

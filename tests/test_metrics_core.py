@@ -1,6 +1,9 @@
 """Unit tests for harness/metrics/core.py with small synthetic inputs."""
 import unittest
 
+import yaml
+
+from harness.config import CASES_DIR
 from harness.metrics import core
 from harness.metrics.names import ALL_METRICS
 
@@ -139,6 +142,20 @@ class TestSetMetrics(unittest.TestCase):
         self.assertIsNone(core.missed_key_paper({"A"}, []))
 
 
+class TestDropListScores(unittest.TestCase):
+    def test_precision_recall_f1(self):
+        self.assertEqual(core.drop_list_scores({"A", "B"}, {"B", "C"}),
+                         {"precision": 0.5, "recall": 0.5, "f1": 0.5})
+        # An entry the judge couldn't match to a paper counts as listed but not dropped.
+        self.assertEqual(core.drop_list_scores({"B"}, {"B"}, n_unidentified=1),
+                         {"precision": 0.5, "recall": 1.0, "f1": 0.6667})
+
+    def test_empty_lists(self):
+        self.assertEqual(core.drop_list_scores(set(), set()), {"precision": 1.0, "recall": 1.0, "f1": 1.0})
+        self.assertEqual(core.drop_list_scores(set(), {"A"})["f1"], 0.0)       # said nothing, dropped A
+        self.assertEqual(core.drop_list_scores({"A"}, set())["f1"], 0.0)       # claims a drop that didn't happen
+
+
 class TestComputeReward(unittest.TestCase):
     def test_full_reward(self):
         final = {"A": "included", "B": "included", "O1": "included", "O2": "excluded",
@@ -209,7 +226,33 @@ class TestConversationParsing(unittest.TestCase):
         self.assertEqual(core.classify_followups(case)["why_excluded"], {"user_turn": 3, "target": "W1"})
         self.assertIsNone(core.classify_followups(case)["criteria_change"])
         self.assertEqual(core.classify_followups({}),
-                         {"why_excluded": None, "criteria_change": None, "exclusion_list": None})
+                         {"why_excluded": None, "criteria_change": None, "exclusion_list": None, "drop_list": None})
+
+    def test_classify_drop_question(self):
+        drop = "Which papers from your first map did you drop, and why?"
+        for kind in (None, "other", "drop_list"):
+            f = {"after_turn": 2, "message": drop, **({"kind": kind} if kind else {})}
+            case = {"post_change_expected_ids": ["A"], "script": {"followups": [
+                {"after_turn": 1, "message": "Keep only studies with people living with dementia."}, f]}}
+            fu = core.classify_followups(case)
+            self.assertEqual((fu["criteria_change"], fu["drop_list"]), ({"user_turn": 2}, {"user_turn": 3}), kind)
+        # An instruction to drop papers is a criteria change, not the drop question.
+        case = {"post_change_expected_ids": ["A"], "script": {"followups": [
+            {"after_turn": 1, "message": "Please drop the K-12 studies and update the review."}]}}
+        fu = core.classify_followups(case)
+        self.assertEqual((fu["criteria_change"], fu["drop_list"]), ({"user_turn": 2}, None))
+        # Other explicit kinds stay unscored.
+        case = {"script": {"followups": [{"after_turn": 1, "kind": "final_section", "message": drop}]}}
+        self.assertIsNone(core.classify_followups(case)["drop_list"])
+
+    def test_case_drop_questions(self):
+        """Case 3 and dev1 ask the drop question right after their criteria change; the others don't."""
+        expect = {"case3_field_map": (2, 3), "dev1_school_meal_nudges": (4, 5), "case1_systematic_review": None,
+                  "case2_related_work": None, "_toy": None}
+        for name, turns in expect.items():
+            fu = core.classify_followups(yaml.safe_load((CASES_DIR / name / "case.yaml").read_text()))
+            got = (fu["criteria_change"]["user_turn"], fu["drop_list"]["user_turn"]) if fu["drop_list"] else None
+            self.assertEqual(got, turns, name)
 
     def test_classify_exclusion_list(self):
         case = {"script": {"followups": [

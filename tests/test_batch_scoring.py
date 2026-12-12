@@ -16,10 +16,10 @@ from anthropic.types import Message
 from harness.config import REPO_ROOT, RUNS_DIR
 from harness.llm.pricing import row_cost
 from harness.metrics.batch import MAX_ROUNDS, BatchStore, request_key, score_batch
-from harness.metrics.judge import (CLAIMS_SCHEMA, EXCLUSION_EXTRACT_SCHEMA, EXCLUSION_GROUNDING_SCHEMA,
-                                   EXCLUSION_SCHEMA, REVIEW_STATE_SCHEMA, Judge)
+from harness.metrics.judge import (CLAIMS_SCHEMA, DROP_LIST_EXTRACT_SCHEMA, EXCLUSION_EXTRACT_SCHEMA,
+                                   EXCLUSION_GROUNDING_SCHEMA, EXCLUSION_SCHEMA, REVIEW_STATE_SCHEMA, Judge)
 from harness.metrics.score import score_run
-from tests.test_score import TRAJECTORY
+from tests.test_score import DROP_TRAJECTORY, TRAJECTORY, drop_case
 
 MODEL = "claude-sonnet-5-5"   # priced in config/models.yaml, so cost_usd is computed
 ROLES = {"T001": "included", "T002": "included", "T006": "included", "T009": "excluded"}
@@ -50,6 +50,8 @@ def answer(params: dict) -> Message:
         out = {"entries": []}
     elif schema == EXCLUSION_GROUNDING_SCHEMA:
         out = {"checks": []}
+    elif schema == DROP_LIST_EXTRACT_SCHEMA:
+        out = {"entries": [{"id": "T006", "reason": "preprint"}]}
     else:
         raise AssertionError("unknown judge schema")
     return Message.model_validate({
@@ -164,6 +166,25 @@ class TestBatchScoring(unittest.TestCase):
             self.assertEqual(self.batch([run], api), 3)
         self.assertEqual(len(api.sent), MAX_ROUNDS)
         self.assertFalse((run / "reward.json").exists())
+
+    def test_drop_list_calls_go_in_the_first_batch(self):
+        """Neither drop-list call waits for another answer, so they add no round."""
+        case = drop_case(self.root / "case")
+        d = self.root / "drop"
+        d.mkdir()
+        (d / "config.json").write_text(json.dumps({"case": "case"}))
+        (d / "trajectory.json").write_text(json.dumps(DROP_TRAJECTORY))
+        api = FakeBatches()
+        with mock.patch("harness.metrics.score.CASES_DIR", case.parent):
+            self.assertEqual(self.batch([d], api), 0)
+        schemas = [[r["params"]["output_config"]["format"]["schema"] for r in sent] for sent in api.sent]
+        # Final state, the state before the change and the state before the drop question.
+        self.assertEqual(schemas[0].count(REVIEW_STATE_SCHEMA), 3)
+        self.assertIn(DROP_LIST_EXTRACT_SCHEMA, schemas[0])
+        self.assertFalse(any(s in (REVIEW_STATE_SCHEMA, DROP_LIST_EXTRACT_SCHEMA) for b in schemas[1:] for s in b))
+        # The fake judge keeps T006 included throughout, so the one listed drop is wrong.
+        self.assertEqual(read(d, "reward.json")["extra_metrics"]["drop_list_f1"], 0.0)
+        self.assertEqual(read(d, "judgments.json")["errors"], [])
 
     def test_request_keys_are_custom_ids(self):
         key = request_key({"model": MODEL, "messages": [{"role": "user", "content": "x"}]})

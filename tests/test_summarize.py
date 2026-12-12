@@ -54,6 +54,8 @@ class TestSummarize(unittest.TestCase):
             self.assertIn("rerun_overlap", text)
             self.assertNotIn("case_metrics", s)
             self.assertNotIn("Case-specific", text)
+            self.assertNotIn("first_map_overlap", s)                       # no run has a criteria change
+            self.assertNotIn("first_map_overlap", text)
 
     def test_case_metrics(self):
         with tempfile.TemporaryDirectory() as tmp:
@@ -69,6 +71,29 @@ class TestSummarize(unittest.TestCase):
             text = summarize.to_markdown("c", "baseline", "sim", s, runs)
             self.assertIn("| `bd_steer_incomplete` | 1 of 2 |", text)
             self.assertIn("`post_change_recall` |", text)
+
+    def test_first_map_overlap(self):
+        def state(*included):
+            return {"upto_turn": 1, "papers": [{"id": i, "role": "included"} for i in included]
+                    + [{"id": "Z", "role": "excluded"}]}
+        with tempfile.TemporaryDirectory() as tmp:
+            md = Path(tmp)
+            for n, pre in enumerate([state("A", "B"), state("A", "C"), state(), None], 1):
+                make_run(md, f"20261116T10000{n}Z_{n}", ["A"])
+                if pre is not None:      # run 3's first map is empty; run 4 has no criteria change
+                    (md / f"20261116T10000{n}Z_{n}" / "judgments.json").write_text(
+                        json.dumps({"included_ids": ["A"], "pre_change_state": pre}))
+            runs = summarize.load_runs(md)
+            self.assertEqual([r["first_map_ids"] for r in runs], [["A", "B"], ["A", "C"], [], None])
+            s = summarize.summarize(runs)
+            self.assertEqual((s["first_map_overlap"], s["first_map_overlap_n"]), (0.3333, 2))
+            self.assertIn("| `first_map_overlap` | 0.333 | | | | 2 |",
+                          summarize.to_markdown("c", "baseline", "sim", s, runs))
+
+    def test_stored_case3_first_map_overlap(self):
+        """DESIGN.md §1: first maps overlapped 0.419 over runs 1, 2, 3 and 5 (run 4 had no first map)."""
+        s = summarize.summarize(summarize.load_runs(summarize.RUNS_DIR / "case3_field_map" / "baseline" / "sim"))
+        self.assertEqual((s["first_map_overlap"], s["first_map_overlap_n"]), (0.4189, 4))
 
 
 if __name__ == "__main__":

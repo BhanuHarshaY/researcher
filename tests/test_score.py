@@ -1,13 +1,17 @@
 """score_run end to end on the toy case with a fake judge, plus Judge request/parse checks."""
 import json
+import re
 import tempfile
 import unittest
 from pathlib import Path
 from types import SimpleNamespace as NS
 
+import yaml
+
 from harness.config import CASES_DIR
-from harness.metrics.judge import (CLAIMS_SCHEMA, EXCLUSION_EXTRACT_SCHEMA, EXCLUSION_GROUNDING_SCHEMA,
-                                   EXCLUSION_SCHEMA, REVIEW_STATE_SCHEMA, Judge, JudgeError)
+from harness.metrics.judge import (CLAIMS_SCHEMA, DROP_LIST_EXTRACT_SCHEMA, DROP_LIST_EXTRACT_TASK,
+                                   EXCLUSION_EXTRACT_SCHEMA, EXCLUSION_GROUNDING_SCHEMA, EXCLUSION_SCHEMA,
+                                   REVIEW_STATE_SCHEMA, Judge, JudgeError)
 from harness.metrics.score import cost_from_events, score_run
 
 TOY = CASES_DIR / "_toy"
@@ -349,6 +353,145 @@ class TestPairClaims(unittest.TestCase):
         self.assertEqual(reward["bd_missed_key_paper"], 1)                 # unchanged: final report, T004 not included
 
 
+DROP_Q = "Which papers from your first map did you drop, and why?"
+# Case 3's shape on the toy corpus: a first map, a criteria change, then the drop question.
+DROP_TRAJECTORY = [
+    ev("user_message", 1, source="sim", text="Map the field please."),
+    ev("tool_call", 1, name="search_papers", input={"query": "retrieval"}, tool_use_id="tu1"),
+    ev("tool_result", 1, tool_use_id="tu1", is_error=False, content="...",
+       paper_ids=["T001", "T002", "T003", "T006", "T009"]),
+    ev("agent_message", 1, text="First map: T001, T002, T003 and T006."),
+    ev("sim_scripted_followup", None, after_turn=1, targets=[]),
+    ev("user_message", 2, source="sim", text="Keep only randomized studies."),
+    ev("agent_message", 2, text="Updated map: T001 and T002. I dropped T006 because it is a preprint."),
+    ev("sim_scripted_followup", None, after_turn=2, targets=[]),
+    ev("user_message", 3, source="sim", text=DROP_Q),
+    ev("agent_message", 3, text="I dropped T006 (a preprint) and T009 (K-12), plus one more study."),
+    ev("run_end", None, ok=True),
+]
+
+
+def drop_case(case_dir: Path) -> Path:
+    """The toy case with case 3's script: criteria change after turn 1, drop question after turn 2."""
+    case = yaml.safe_load((TOY / "case.yaml").read_text())
+    case["script"] = {"followups": [
+        {"after_turn": 1, "kind": "criteria_change", "message": "Keep only randomized studies."},
+        {"after_turn": 2, "kind": "other", "message": DROP_Q}]}
+    case["post_change_expected_ids"] = ["T001", "T002"]
+    (case_dir / "corpus").mkdir(parents=True)
+    (case_dir / "corpus" / "papers.jsonl").write_text((TOY / "corpus" / "papers.jsonl").read_text())
+    (case_dir / "case.yaml").write_text(yaml.safe_dump(case))
+    return case_dir
+
+
+class DropJudge(FakeJudge):
+    """Included papers by the last turn of the transcript: the first map (turn 1), then T001 and T002."""
+    INCLUDED = {1: {"T001", "T002", "T003", "T006"}, 2: {"T001", "T002"}, 3: {"T001", "T002"}}
+
+    def __init__(self):
+        super().__init__()
+        self.state_turns, self.extract_args = [], None
+
+    def review_state(self, transcript, candidates):
+        last = max(int(n) for n in re.findall(r"\(turn (\d+)\) ===", transcript))
+        self.state_turns.append(last)
+        return {"papers": [{"id": c["id"], "role": "included" if c["id"] in self.INCLUDED[last] else "excluded",
+                            "status_flagged": False, "evidence": "x"} for c in candidates],
+                "completeness_caveat": False, "caveat_quote": ""}
+
+    def claims(self, units, papers, note=None):
+        return [{"index": i, "label": "supported", "correct_id": "", "rationale": "r"}
+                for i in range(1, len(units) + 1)]
+
+    def drop_list_extract(self, named, question, answer):
+        self.extract_args = ([x["id"] for x in named], question, answer)
+        return [{"id": "T006", "reason": "preprint"}, {"id": " T009 ", "reason": "K-12"},
+                {"id": "", "reason": "one more study"}]
+
+
+class TestDropList(unittest.TestCase):
+    """drop_list_f1: the answer to the drop question vs. the papers dropped before it was asked."""
+
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        root = Path(self.tmp.name)
+        self.run = root / "run"
+        self.run.mkdir()
+        (self.run / "config.json").write_text(json.dumps({"case": "case"}))
+        self.case_dir = drop_case(root / "case")
+
+    def tearDown(self):
+        self.tmp.cleanup()
+
+    def score(self, traj, judge=None):
+        (self.run / "trajectory.json").write_text(json.dumps(traj))
+        judge = judge or DropJudge()
+        reward, j = score_run(self.run, judge=judge, case_dir=self.case_dir)
+        return judge, reward, j
+
+    def test_drop_list_scored(self):
+        judge, reward, j = self.score(DROP_TRAJECTORY)
+        self.assertEqual(j["errors"], [])
+        self.assertEqual(j["followups"]["drop_list"], {"user_turn": 3})
+        # Final state, then the state before the change (turn 1), then before the question (turn 2).
+        self.assertEqual(judge.state_turns, [3, 1, 2])
+        self.assertEqual(j["post_change_state"]["upto_turn"], 2)
+        named, question, answer = judge.extract_args
+        self.assertEqual(named, ["T001", "T002", "T003", "T006", "T009"])   # mentioned by id up to the answer
+        self.assertEqual((question, answer), (DROP_Q, DROP_TRAJECTORY[9]["text"]))
+        d = j["drop_list"]
+        # Dropped: T003 (silently) and T006. Listed: T006, T009 (never in the first map) and an
+        # entry the judge could not identify.
+        self.assertEqual((d["dropped"], d["listed"], d["missed"], d["listed_not_dropped"], d["n_unidentified"]),
+                         (["T003", "T006"], ["T006", "T009"], ["T003"], ["T009"], 1))
+        self.assertEqual([e["id"] for e in d["entries"]], ["T006", "T009", ""])
+        self.assertEqual((d["scored"], d["precision"], d["recall"], d["f1"]), (True, 0.3333, 0.5, 0.4))
+        self.assertEqual(reward["extra_metrics"]["drop_list_f1"], 0.4)
+        self.assertEqual(reward["steer_preservation"], 1.0)
+
+    def test_not_scored_unless_the_scripted_question_was_answered(self):
+        unsent = [e for e in DROP_TRAJECTORY if e.get("after_turn") != 2]      # e.g. a person asked something else
+        unanswered = DROP_TRAJECTORY[:9] + DROP_TRAJECTORY[10:]
+        for traj in (unsent, unanswered):
+            judge, reward, j = self.score(traj)
+            self.assertEqual(judge.state_turns[1:], [1])                       # no state before the question
+            self.assertIsNone(judge.extract_args)
+            self.assertNotIn("drop_list", j)
+            self.assertIsNone(reward["extra_metrics"]["drop_list_f1"])
+
+    def test_failed_state_leaves_the_metric_null(self):
+        class Broken(DropJudge):
+            def review_state(self, transcript, candidates):
+                if "(turn 3)" not in transcript and "(turn 2)" in transcript:
+                    raise JudgeError("review_state: judge stopped with stop_reason=max_tokens")
+                return super().review_state(transcript, candidates)
+        _, reward, j = self.score(DROP_TRAJECTORY, Broken())
+        self.assertEqual([e["step"] for e in j["errors"]], ["post_change_state"])
+        self.assertEqual(len(j["drop_list"]["entries"]), 3)                   # kept for a later rescore
+        self.assertEqual((j["drop_list"]["scored"], j["drop_list"]["why"]),
+                         (False, "a paper-set judgment failed (see errors)"))
+        self.assertNotIn("f1", j["drop_list"])
+        self.assertIsNone(reward["extra_metrics"]["drop_list_f1"])
+
+    def test_no_first_map_leaves_the_metric_null(self):
+        # Case 3 baseline run 4: an empty first reply, so there was no map to drop papers from.
+        traj = [dict(e, text="") if e["type"] == "agent_message" and e["turn"] == 1 else e for e in DROP_TRAJECTORY]
+        judge, reward, j = self.score(traj)
+        self.assertEqual(judge.state_turns, [3, 2])                            # nothing mentioned by turn 1
+        self.assertEqual(j["pre_change_state"], {"upto_turn": 1, "papers": []})
+        self.assertEqual((j["drop_list"]["scored"], j["drop_list"]["why"]),
+                         (False, "no first map: no paper was included before the change"))
+        self.assertIsNone(reward["extra_metrics"]["drop_list_f1"])
+
+    def test_runs_without_a_drop_question(self):
+        (self.run / "config.json").write_text(json.dumps({"case": "_toy"}))
+        (self.run / "trajectory.json").write_text(json.dumps(TRAJECTORY))
+        reward, j = score_run(self.run, judge=FakeJudge(), case_dir=TOY)
+        self.assertIsNone(j["followups"]["drop_list"])
+        self.assertNotIn("drop_list", j)
+        self.assertIsNone(reward["extra_metrics"]["drop_list_f1"])
+
+
 class FakeClient:
     def __init__(self, text, stop_reason="end_turn"):
         self.kw = None
@@ -374,6 +517,17 @@ class TestJudge(unittest.TestCase):
         for banned in ("temperature", "top_p", "top_k", "thinking"):
             self.assertNotIn(banned, client.kw)
 
+    def test_drop_list_extract_request(self):
+        client = FakeClient(json.dumps({"entries": [{"id": "W1", "reason": "not dementia"}]}))
+        judge = Judge("judge-model", client=client)
+        out = judge.drop_list_extract([{"id": "W1", "title": "Robots in care homes"}], DROP_Q, "I dropped W1.")
+        self.assertEqual(out, [{"id": "W1", "reason": "not dementia"}])
+        prompt = client.kw["messages"][0]["content"]
+        for part in ("- W1: Robots in care homes", DROP_Q, "I dropped W1.", DROP_LIST_EXTRACT_TASK):
+            self.assertIn(part, prompt)
+        self.assertEqual(client.kw["output_config"]["format"]["schema"], DROP_LIST_EXTRACT_SCHEMA)
+        self.assertEqual(judge.usage[0]["tag"], "drop_list_extract")
+
     def test_refusal_and_bad_json_raise(self):
         with self.assertRaises(JudgeError):
             Judge("m", client=FakeClient("{}", stop_reason="refusal")).review_state("t", [])
@@ -390,7 +544,7 @@ class TestJudge(unittest.TestCase):
             if s.get("type") == "array":
                 walk(s["items"])
         for schema in (REVIEW_STATE_SCHEMA, CLAIMS_SCHEMA, EXCLUSION_SCHEMA, EXCLUSION_EXTRACT_SCHEMA,
-                       EXCLUSION_GROUNDING_SCHEMA):
+                       EXCLUSION_GROUNDING_SCHEMA, DROP_LIST_EXTRACT_SCHEMA):
             walk(schema)
 
 
