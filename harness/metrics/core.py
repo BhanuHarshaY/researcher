@@ -13,6 +13,7 @@ Conventions:
 """
 from __future__ import annotations
 
+import json
 import random
 import re
 
@@ -82,6 +83,47 @@ def conversation(events: list[dict]) -> list[dict]:
         elif e["type"] == "agent_message":
             turns.setdefault(e["turn"], {"turn": e["turn"], "user": None, "agent": None})["agent"] = e["text"]
     return [turns[t] for t in sorted(turns)]
+
+
+# Labels for the gate exchanges conversation_with_gates() puts in a turn's assistant text.
+GATE_CARD = "[Approval card the assistant showed the researcher]"
+GATE_ANSWER = "[The researcher's answer to the card]"
+GATE_REPLY = "[The assistant's message]"
+
+
+def _without_none(x):
+    if isinstance(x, dict):
+        return {k: _without_none(v) for k, v in x.items() if v is not None}
+    if isinstance(x, list):
+        return [_without_none(v) for v in x]
+    return x
+
+
+def describe_gate_answer(response: dict) -> str:
+    """A recorded gate answer (gate_response event) as the sim user sees its own answer
+    (sim_user.describe_answer): "approve", or "edit: [the edits]", with the note in brackets."""
+    note = f" ({response['note']})" if response.get("note") else ""
+    if response.get("action") == "approve":
+        return "approve" + note
+    return f"edit: {json.dumps(_without_none(response.get('edits') or []))}" + note
+
+
+def conversation_with_gates(events: list[dict]) -> list[dict]:
+    """conversation() with every gate the user saw (DESIGN.md §7.1, OD9 sensitivity check): each gate's
+    text and the user's answer go in the assistant text of the turn the gate came in, in order and before
+    the reply, which is where they happened (a gate comes between the user's message and the reply). A
+    turn without a gate is unchanged."""
+    blocks: dict[int, list[str]] = {}
+    for e in events:
+        if e["type"] == "gate_request":
+            blocks.setdefault(e["turn"], []).append(f"{GATE_CARD}\n{(e.get('gate') or {}).get('text', '')}")
+        elif e["type"] == "gate_response":
+            blocks.setdefault(e["turn"], []).append(f"{GATE_ANSWER}\n{describe_gate_answer(e.get('response') or {})}")
+    conv = conversation(events)
+    for t in conv:
+        if t["turn"] in blocks:
+            t["agent"] = "\n\n".join(blocks[t["turn"]] + ([f"{GATE_REPLY}\n{t['agent']}"] if t["agent"] else []))
+    return conv
 
 
 def classify_followups(case: dict) -> dict:
