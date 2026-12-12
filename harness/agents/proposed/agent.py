@@ -27,6 +27,7 @@ from langgraph.checkpoint.sqlite import SqliteSaver
 from langgraph.types import Command
 
 from harness.channel import Agent, SessionStopped
+from harness.cost_guard import CostLimitReached
 from harness.config import load_budget
 from harness.contracts import GATE_ADAPTER
 from harness.contracts.log import ErrorInfo, Message
@@ -108,6 +109,11 @@ class ProposedAgent(Agent):
                                 error_type=type(stop).__name__, message=str(stop))
             state = self.graph.get_state(self.config).values or inp
             reply = self.pipeline.stopped_reply({**inp, **state}, gate)
+            self.log.append("agent_message", "node:respond", Message(text=reply), turn=turn)
+        except CostLimitReached:              # --max-cost-usd passed: no more model calls; the code reply
+            state = self.graph.get_state(self.config).values or inp
+            reply = self.pipeline.template_reply({**inp, **state}, "the run reached its cost limit "
+                                                 "(--max-cost-usd), so no more model calls are made")
             self.log.append("agent_message", "node:respond", Message(text=reply), turn=turn)
         except Exception as e:                # never end a turn without a reply
             self.recorder.event("agent_error", turn=turn, error_type=type(e).__name__, message=str(e),

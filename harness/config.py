@@ -27,6 +27,8 @@ _REQUIRED_KEYS = ("agent_model", "sim_user_model", "judge_model", "temperature")
 
 
 PROVIDERS = ("anthropic", "gemini", "ollama", "fake")
+# The three test cases (DESIGN.md §7.4): proposed runs on them need the freeze (harness/freeze.py).
+TEST_CASES = ("case1_systematic_review", "case2_related_work", "case3_field_map")
 THINKING_LEVELS = ("minimal", "low", "medium", "high")
 DEFAULT_THINKING_LEVEL = {"gemini": "low"}   # development only; anthropic never gets one
 EFFORT = "api_default"   # OD7: no effort parameter is ever sent; recorded in config.json

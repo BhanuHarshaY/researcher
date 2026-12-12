@@ -1346,6 +1346,7 @@ to an old one. Until Dec 2, owners may adjust their "owner default" decisions
 | 11 Dec 2026 | Extra metrics (§7.2): `reward.json` gains an `extra_metrics` key, written at scoring for both agents (`harness/metrics/extra.py`): `gate_count`, `gate_rounds`, `gate_edits`, `gate_items_shown`, `gate_time_s`, `empty_replies`, `cost_usd`. Gates count as the channel records them, so gates the agent approves by itself (`auto`) aren't counted; `gate_time_s` is null when no person answered; `cost_usd` is priced by `harness/llm/pricing.py`, so it equals `cost.json`. `summarize` adds them as a separate block. The judge-based §7.2 metrics come later | Metrics (Phase 1): the new metrics that need no judge | Pending team review |
 | 11 Dec 2026 | Batch scoring (§7.1): `harness.metrics.score --batch [--wait]` (`harness/metrics/batch.py`). The scoring code is unchanged; the judge's calls are answered from a store of Message Batches results kept by a hash of each request (`runs/_judge_batches/`, gitignored), and each pass sends the requests still unanswered as one batch, so scoring takes as many batches as the judge has dependent rounds (usually two). Judge usage from a batch carries `"batch": true` in `judgments.json`, and `harness/llm/pricing.py` charges it at half price; `cost.json` is rewritten with the judge. A failed request is sent once more, then counts as a judge error | Scoring (Phase 1): every paid run is scored through the Batch API | Pending team review |
 | 11 Dec 2026 | OD2 re-fit (below): the split becomes search 10, chase 5, full records 19, status 2; full records leave the calls the notice sweep and the preprint checks need (the status floor), so only per-paper status checks give way. The 7 Dec OD2 entry is unchanged | The full-record share of 13 was provisional; with screener B recall-oriented, dev1 Gemini runs wanted 18–45 records per working turn and opened 15–16 | Pending team agreement |
+| 11 Dec 2026 | Freeze mechanics and a cost guard (below): `python -m harness.freeze` writes `freeze.json`; `run.py` refuses a proposed run on a test case unless the provider is anthropic and the checkout is the valid freeze; `--max-cost-usd`. `config.json` gains `freeze_tag`, `max_cost_usd` and `stopped_by_cost` for proposed runs, and the trajectory a `stopped_by_cost` event | §6 and §3.1 describe the refusal and `freeze_tag`, but neither existed; calibration and final runs need a hard cost stop | Pending team review |
 
 ### 2 Dec 2026: Contracts v1 clarifications
 
@@ -2081,3 +2082,77 @@ left". `design/samples/gate_plan.txt` and the plan gate in
 `design/samples/gate_messages.json` changed in the same way (§3.7).
 
 **Measured again** on the next dev1 Gemini run; see the PR.
+
+### 11 Dec 2026: Freeze mechanics and a cost guard
+
+**Status: pending team review** (`feat/harness-freeze`). §6 says `run.py`
+refuses to write a proposed run unless the provider is anthropic and the freeze
+manifest matches, and §3.1 lists `freeze_tag` in `config.json`. Neither
+existed until now. The contracts and the baseline are unchanged: a baseline
+run's `config.json` gains no fields.
+
+1. **The manifest** (`harness/freeze.py`, `freeze.json` at the repository
+   root). `python -m harness.freeze --tag freeze-v1` writes the tag, the
+   commit it was computed on (`base_commit`) and these sha256 hashes:
+   - **Prompts:** the proposed agent's prompts (`proposed_prompts`, the same
+     hash as `proposed_prompts_sha256` in `config.json`).
+   - **Configuration and environment:** `shared/sim_gate_rules.md`,
+     `config/budget.yaml`, `config/models.yaml`, `requirements.txt` (the
+     library pins) and the `Dockerfile`.
+   - **Code that runs during a run:** `harness/agents/proposed`,
+     `harness/users` (the sim user's prompts and gate-rule code),
+     `harness/llm`, `harness/tools`, `harness/contracts`, and `channel.py`,
+     `config.py`, `recorder.py`, `run.py`, `scope.py`, `cost_guard.py` and
+     `freeze.py`. A folder is hashed over its `.py` files.
+   - **Test cases:** each one's `case.yaml`, `persona.md` and
+     `corpus/papers.jsonl`.
+
+   Left out: scoring (`harness/metrics`), the interface (`harness/ui`) and
+   development tools. They don't change what the agent or the sim user does.
+   The command refuses on a dirty tree or a tag that already exists.
+2. **The order,** so the tagged commit contains `freeze.json`:
+   1. commit everything to be frozen;
+   2. run `python -m harness.freeze --tag freeze-v1`;
+   3. `git add freeze.json && git commit`;
+   4. `git tag -a freeze-v1` on that commit;
+   5. `python -m harness.freeze --check`.
+
+   A checkout is a valid freeze when all of these hold:
+   - HEAD is the tag's commit;
+   - that commit changes only `freeze.json` from `base_commit`;
+   - the tree is clean;
+   - every hash recomputed now matches.
+
+   "Clean" means no tracked file modified or staged, and no untracked file
+   outside `runs/`, so a final run's own output doesn't block the next run.
+   Files ignored by `.gitignore`, such as `.env`, don't count.
+3. **`run.py` refuses** an `--agent proposed` run on any of the three test
+   cases unless the provider is anthropic and the checkout is a valid freeze.
+   It lists every reason and exits with code 2, before any run folder is
+   made. The check is in `run_session`, so it applies to Streamlit sessions
+   too: a user-study session with the proposed agent on a test case also
+   needs the frozen checkout.
+
+   The dev case and `_toy` stay unrestricted, since calibration runs before
+   the freeze. The baseline is never checked.
+4. **`config.json`** (proposed runs) gains three fields:
+   - `freeze_tag`: the tag when the checkout is a valid freeze, else `null`.
+     On a test case it is always the tag.
+   - `max_cost_usd`: the limit, or `null`.
+   - `stopped_by_cost`: `true` or `false`.
+5. **The cost guard** (`--max-cost-usd`, off by default; `harness/cost_guard.py`).
+   - **How cost is counted:** each usage event of the agent and the sim user
+     is priced as `cost.json` prices it (`row_cost`). The judge runs after the
+     conversation and isn't counted.
+   - **When the cost so far passes the limit:**
+     - a `stopped_by_cost` event (with the cost and the limit) goes into the
+       trajectory;
+     - the agent's and the sim user's clients raise `CostLimitReached` instead
+       of calling the model;
+     - the proposed agent ends that turn with its never-empty code reply;
+     - the run ends with `stopped_by_cost: true` in `config.json`, `ok: false`
+       in `run_end`, no scoring, and "stopped by cost" on the status line.
+   - **Overshoot:** the call that passed the limit has already been made, so
+     a run can end up to one call's cost over it.
+   - **Not for the baseline:** it calls the Anthropic SDK itself and stays
+     unchanged, so `--max-cost-usd` with `--agent baseline` is refused.

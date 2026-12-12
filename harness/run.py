@@ -29,11 +29,13 @@ from .agents.baseline import PROMPT_PATH as BASELINE_PROMPT_PATH
 from .agents.baseline import BaselineAgent
 from .agents.proposed import ProposedAgent
 from .agents.proposed.prompts import prompts_sha256
+from . import freeze
 from .channel import UserAborted, run_conversation
 from .config import (
-    CASES_DIR, EFFORT, MAX_TOOL_CALLS, MAX_USER_TURNS, PROVIDERS, RUNS_DIR, load_budget, load_models,
+    CASES_DIR, EFFORT, MAX_TOOL_CALLS, MAX_USER_TURNS, PROVIDERS, RUNS_DIR, TEST_CASES, load_budget, load_models,
     resolve_models,
 )
+from .cost_guard import CostGuard, CostLimitReached
 from .llm.pricing import run_cost
 from .metrics.score import score_run, write_scores
 from .recorder import Recorder, git_commit, now_iso, null_reward, sha256_file
@@ -127,6 +129,31 @@ def check_provider(agent: str, models: dict) -> None:
             f"{models['provider']}). It uses Claude tool calling, and its stored runs are on Claude.")
 
 
+def check_freeze(case_name: str, agent_name: str, models: dict) -> str | None:
+    """A proposed run on a test case runs only from the frozen checkout on anthropic (DESIGN.md §6): returns
+    the freeze tag, or raises freeze.FreezeError with every reason. Other runs aren't restricted (the dev
+    case and _toy carry the calibration runs before the freeze); for a proposed run there, the tag is
+    recorded if this checkout happens to be a valid freeze, else null. The baseline is unchanged."""
+    if agent_name != "proposed":
+        return None
+    if case_name in TEST_CASES:
+        return freeze.require(models["provider"])
+    return freeze.current_tag()
+
+
+class CostGuardUnsupported(ValueError):
+    pass
+
+
+def check_cost_guard(agent_name: str, max_cost_usd: float | None) -> None:
+    if max_cost_usd is not None and agent_name != "proposed":
+        raise CostGuardUnsupported(
+            f"--max-cost-usd guards the proposed agent's and the sim user's model calls; --agent {agent_name} "
+            "calls the Anthropic SDK itself and stays unchanged, so it can't be guarded")
+    if max_cost_usd is not None and max_cost_usd < 0:
+        raise CostGuardUnsupported("--max-cost-usd must be a non-negative number")
+
+
 def build_agent(agent_name: str, models: dict, tools: MockSearch, recorder):
     """The proposed agent gets the tools only through BudgetedTools (DESIGN.md §3.6)."""
     if agent_name == "proposed":
@@ -158,17 +185,20 @@ def terminal_survey(run_dir: Path, config: dict) -> None:
 
 def run_session(case_name: str, mode: str, agent_name: str = "baseline", run_index: int = 1, *,
                 models: dict | None = None, case: dict | None = None, user_factory=None, survey=None,
-                score: bool = True, on_event=None) -> RunResult:
+                score: bool = True, on_event=None, max_cost_usd: float | None = None) -> RunResult:
     """One run, from building the agent to cost.json. Every entry point calls
     this (the terminal CLI below; the Streamlit app passes its own
     user_factory and survey), so output folders, config.json and the survey
     are the same everywhere (DESIGN.md §3.1).
 
     user_factory(mode, case, tools, models, recorder) -> User; survey(run_dir,
-    config) runs after a successful human-mode session.
+    config) runs after a successful human-mode session. max_cost_usd turns on
+    the cost guard (harness/cost_guard.py; proposed agent only).
     """
     models = models or resolve_models(load_models())
     check_provider(agent_name, models)
+    check_cost_guard(agent_name, max_cost_usd)
+    freeze_tag = check_freeze(case_name, agent_name, models)     # refuses before any folder is made
     case = case or load_case(case_name)
     started = datetime.now(timezone.utc)
     run_dir = (
@@ -183,6 +213,12 @@ def run_session(case_name: str, mode: str, agent_name: str = "baseline", run_ind
     # Build the agent before creating the folder, so a setup failure leaves no empty folder.
     agent = build_agent(agent_name, models, tools, recorder)
     user = (user_factory or default_user)(mode, case, tools, models, recorder)
+    guard = None
+    if max_cost_usd is not None:
+        guard = CostGuard(max_cost_usd, models["prices_usd_per_mtok"], recorder,
+                          [models["agent_model"], models["sim_user_model"]])
+        guard.guard(getattr(agent, "llm", None))
+        guard.guard(getattr(user, "client", None))
 
     recorder.create_dir()
     config = {
@@ -203,6 +239,8 @@ def run_session(case_name: str, mode: str, agent_name: str = "baseline", run_ind
         **provider_config(models),
         "sim_gate_rules_sha256": sha256_file(GATE_RULES_PATH),
         **(proposed_config() if agent_name == "proposed" else {}),
+        **({"freeze_tag": freeze_tag, "max_cost_usd": max_cost_usd, "stopped_by_cost": False}
+           if agent_name == "proposed" else {}),
         "max_tool_calls": MAX_TOOL_CALLS,
         "max_user_turns": MAX_USER_TURNS,
         "started_at": started.isoformat(timespec="seconds"),
@@ -221,6 +259,8 @@ def run_session(case_name: str, mode: str, agent_name: str = "baseline", run_ind
     except UserAborted as e:  # the person ended the session without /done: not an error, no survey
         recorder.event("user_aborted", reason=e.reason, message=str(e))
         ok, aborted = False, True
+    except CostLimitReached:  # the guard's stopped_by_cost event is already in the trajectory
+        ok = False
     except Exception as e:  # record, keep the partial trajectory, move on to the next run
         recorder.event("error", error_type=type(e).__name__, message=str(e),
                        traceback=traceback.format_exc())
@@ -228,13 +268,19 @@ def run_session(case_name: str, mode: str, agent_name: str = "baseline", run_ind
         ok = False
     finally:
         # Written first so the trajectory is on disk even if the survey or scoring fails.
+        stopped = guard is not None and guard.tripped
+        if stopped:               # a cost stop is never silent: config.json, the trajectory and the status line
+            ok = False
+            config["stopped_by_cost"] = True
+            recorder.write_config(config)
         cost = recorder.cost_metrics(time.monotonic() - t0)
         recorder.event("run_end", ok=ok, ended_at=now_iso())
         recorder.write_trajectory()
         reward = null_reward()
         reward.update(cost)
         recorder.write_reward(reward)
-        status = "done" if ok else "aborted" if aborted else "FAILED"
+        status = "done" if ok else "stopped by cost (--max-cost-usd)" if stopped else "aborted" if aborted \
+            else "FAILED"
         print(f"[run {run_index}] {status}: {recorder.run_dir}", flush=True)
 
     # Failed runs keep null quality metrics (scoring a broken conversation would mislead).
@@ -279,6 +325,10 @@ def main(argv=None) -> int:
     p.add_argument("--provider", choices=PROVIDERS,
                    help="override config/models.yaml's provider for this run (development, e.g. the fake "
                         "_toy smoke run; final runs use anthropic). Recorded in config.json.")
+    p.add_argument("--max-cost-usd", type=float, default=None,
+                   help="proposed agent only: stop making model calls once the run's agent + sim user cost "
+                        "passes this (priced as cost.json). Off by default. The turn ends with the code reply "
+                        "and the run is marked stopped_by_cost.")
     args = p.parse_args(argv)
 
     if args.mode == "human" and args.runs != 1:
@@ -288,7 +338,9 @@ def main(argv=None) -> int:
     models = resolve_models({**cfg, "provider": args.provider} if args.provider else cfg)
     try:
         check_provider(args.agent, models)
-    except UnsupportedProvider as e:
+        check_cost_guard(args.agent, args.max_cost_usd)
+        check_freeze(args.case, args.agent, models)
+    except (UnsupportedProvider, CostGuardUnsupported, freeze.FreezeError) as e:
         print(f"ERROR: {e}", file=sys.stderr)
         return 2
     case = load_case(args.case)
@@ -297,7 +349,7 @@ def main(argv=None) -> int:
     for i in range(args.start_index, args.start_index + args.runs):
         try:
             result = run_session(args.case, args.mode, args.agent, i, models=models, case=case,
-                                 score=not args.no_score)
+                                 score=not args.no_score, max_cost_usd=args.max_cost_usd)
         except NotImplementedError as e:
             print(f"ERROR: {e}", file=sys.stderr)
             return 2
