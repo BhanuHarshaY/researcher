@@ -351,3 +351,42 @@ docker compose run --rm harness python -m harness.metrics.score --batch --only-n
 **Dry run** (`--dry-run`, with `--batch`): lists the requests the next batch
 would carry, by run and judge step, with their size. It sends nothing and
 writes nothing, so it costs nothing.
+
+## Judge validation (DESIGN.md §7.7)
+
+`harness.metrics.validation` draws the blind labelling set from scored runs of
+both agents and compares the human labels with the judge's. It makes no API
+calls.
+
+```
+docker compose run --rm -e ANTHROPIC_API_KEY= harness python -m harness.metrics.validation sample --out runs/_judge_validation/<set> runs/<case>/baseline/sim/<run>/ ... runs/<case>/proposed/sim/<run>/ ...
+docker compose run --rm -e ANTHROPIC_API_KEY= harness python -m harness.metrics.validation report runs/_judge_validation/<set>
+```
+
+- **The sample, per agent:** every statement the judge labelled
+  `misattributed`; 20 random statements per case from those that count toward
+  `claim_support_rate`; 30 exclusion-list reasons the judge checked against the
+  text the agent saw (case 1); and 10 paper roles per case from the final paper
+  set (30 over the three cases). The draw is seeded, and one agent's draw
+  doesn't depend on the other agent's runs.
+- **Blind packets.** Each label type gets a `packet.md` with the judge's
+  definitions word for word and, for each item, the evidence the judge had:
+  - a statement with its cited records and up to 4 other papers it may come
+    from, always including the paper the judge named for `misattributed` (the
+    judge saw up to 40; passages that only repeat the abstract are left out);
+  - an exclusion reason with exactly what the agent saw of the paper;
+  - each line where the agent mentions a paper, with the heading above it, and
+    the whole conversation in an anonymised transcript.
+
+  Both agents' items are shuffled together under opaque ids. Only `key.json`
+  says which agent, run and judge label an item has.
+- **Labelling.** Two people label each type, each in their own copy of
+  `labels_template.csv`, without discussing items until both are done.
+  Neither labels output from a module they built.
+- **The report** (`report.md`, `report.json`): κ between the two labellers, and
+  κ between the judge and the human labels (where the labellers agree, or as
+  reconciled in `reconciled.csv`), overall and per agent, with confusion
+  matrices. For claims it also gives κ on the random statements alone and how
+  many `misattributed` labels the humans confirm. Targets: κ ≥ 0.6, and the two
+  agents' κ no more than 0.1 apart. Open disagreements are listed in
+  `<type>/reconcile_template.csv`.
