@@ -271,10 +271,7 @@ class TestReviewFixes(unittest.TestCase):
         self.assertFalse(record.is_approved(entries, None))
 
     def test_same_rule_as_the_agents_scope_module(self):
-        try:
-            from harness import scope
-        except ImportError:
-            self.skipTest("harness/scope.py is not on this branch yet (PR #13)")
+        from harness import scope
         for entries in (ENTRIES, renumber(ENTRIES + log(set_scope("gpaper_set-t3-r1", 3, "K1", False)))):
             self.assertEqual(record.category_scope(entries), scope.category_scope(entries))
 
