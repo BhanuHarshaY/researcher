@@ -21,5 +21,17 @@
   "case_metrics": {
     "post_change_recall": 0.6905,
     "bd_steer_incomplete": 0
+  },
+  "extra_metrics": {
+    "gate_count": 0,
+    "gate_rounds": 0,
+    "gate_edits": 0,
+    "gate_items_shown": 0,
+    "gate_time_s": null,
+    "empty_replies": 0,
+    "cost_usd": 0.926646,
+    "drop_list_f1": null,
+    "scope_flag_rate": 0.4286,
+    "interventions": 1
   }
 }

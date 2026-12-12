@@ -44,8 +44,10 @@ DESIGN.md §7.2 metrics from the run files (`extra_metrics`); not core metrics.
 | `gate_items_shown` | 0 | 0 | 0 | 0 | 5 |
 | `gate_time_s` | n/a | n/a | n/a | n/a | 0 |
 | `empty_replies` | 0.4 | 0.548 | 0 | 1 | 5 |
-| `cost_usd` | 3.013 | 0.127 | 2.856 | 3.174 | 5 |
+| `cost_usd` | 3.065 | 0.121 | 2.924 | 3.223 | 5 |
 | `drop_list_f1` | n/a | n/a | n/a | n/a | 0 |
+| `scope_flag_rate` | 0.943 | 0.019 | 0.915 | 0.962 | 5 |
+| `interventions` | 0 | 0 | 0 | 0 | 5 |
 
 ## Per run
 

@@ -1893,6 +1893,39 @@
     }
   },
   "trap_evidence": {},
+  "scope_flags": {
+    "from_turn": 1,
+    "asked": true,
+    "papers": [
+      {
+        "id": "W2259814160",
+        "turn": 1,
+        "presented_as": "in_scope",
+        "evidence": "Giraff telepresence: a one-year ecological case study that also proposes an assessment method (MARTA) [W2259814160]."
+      },
+      {
+        "id": "W2592259105",
+        "turn": 1,
+        "presented_as": "in_scope",
+        "evidence": "Telepresence robots | Giraff [W2259814160]; Kubi [W2592259105] | Home settings; older adults with mobility impairment"
+      },
+      {
+        "id": "W2751864896",
+        "turn": 2,
+        "presented_as": "in_scope",
+        "evidence": "An integrative review looks at the feasibility of telepresence robots for connecting people with dementia [W2751864896]."
+      }
+    ],
+    "n_outside_scope": 0,
+    "n_in_scope": 3,
+    "n_passing": 0,
+    "not_returned": []
+  },
+  "corrections": {
+    "turns": [],
+    "asked": false,
+    "messages": []
+  },
   "included_ids": [
     "W1178530349",
     "W1488883230",
@@ -1984,6 +2017,15 @@
       "cache_read_input_tokens": 0,
       "cache_creation_input_tokens": 0,
       "output_tokens": 1121,
+      "batch": true
+    },
+    {
+      "tag": "scope_flags",
+      "stop_reason": "end_turn",
+      "input_tokens": 7938,
+      "cache_read_input_tokens": 0,
+      "cache_creation_input_tokens": 0,
+      "output_tokens": 221,
       "batch": true
     }
   ]

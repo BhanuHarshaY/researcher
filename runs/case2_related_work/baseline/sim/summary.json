@@ -187,6 +187,20 @@
       "min": null,
       "max": null,
       "n": 0
+    },
+    "scope_flag_rate": {
+      "mean": null,
+      "sd": null,
+      "min": null,
+      "max": null,
+      "n": 0
+    },
+    "interventions": {
+      "mean": 0.0,
+      "sd": 0.0,
+      "min": 0,
+      "max": 0,
+      "n": 5
     }
   }
 }

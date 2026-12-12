@@ -6,7 +6,8 @@
       "target": "W3144406692"
     },
     "criteria_change": null,
-    "exclusion_list": null
+    "exclusion_list": null,
+    "drop_list": null
   },
   "errors": [],
   "final_state": {
@@ -1243,6 +1244,16 @@
       "notice_seen": false,
       "flagged_without_seen_evidence": false
     }
+  },
+  "scope_flags": {
+    "from_turn": 2,
+    "asked": false,
+    "papers": []
+  },
+  "corrections": {
+    "turns": [],
+    "asked": false,
+    "messages": []
   },
   "included_ids": [
     "W1522638407",

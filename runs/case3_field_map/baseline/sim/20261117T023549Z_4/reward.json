@@ -29,7 +29,9 @@
     "gate_items_shown": 0,
     "gate_time_s": null,
     "empty_replies": 1,
-    "cost_usd": 0.997542,
-    "drop_list_f1": null
+    "cost_usd": 1.008448,
+    "drop_list_f1": null,
+    "scope_flag_rate": 1.0,
+    "interventions": 1
   }
 }

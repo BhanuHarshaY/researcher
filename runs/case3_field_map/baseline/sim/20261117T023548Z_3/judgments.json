@@ -2010,6 +2010,57 @@
     }
   },
   "trap_evidence": {},
+  "scope_flags": {
+    "from_turn": 1,
+    "asked": true,
+    "papers": [
+      {
+        "id": "W2259814160",
+        "turn": 1,
+        "presented_as": "in_scope",
+        "evidence": "GIRAFF/ROBIN long-term evaluations targeted older people living at home [W2259814160, W2394797369, W2743226003]."
+      },
+      {
+        "id": "W2394797369",
+        "turn": 1,
+        "presented_as": "in_scope",
+        "evidence": "GIRAFF/ROBIN long-term evaluations targeted older people living at home [W2259814160, W2394797369, W2743226003]."
+      },
+      {
+        "id": "W2743226003",
+        "turn": 1,
+        "presented_as": "in_scope",
+        "evidence": "GIRAFF/ROBIN long-term evaluations targeted older people living at home [W2259814160, W2394797369, W2743226003]."
+      },
+      {
+        "id": "W2592259105",
+        "turn": 1,
+        "presented_as": "in_scope",
+        "evidence": "Usability and attitude work involved older adults with mobility impairment [W2592259105, W2593419711]."
+      },
+      {
+        "id": "W2593419711",
+        "turn": 1,
+        "presented_as": "in_scope",
+        "evidence": "Usability and attitude work involved older adults with mobility impairment [W2592259105, W2593419711]."
+      },
+      {
+        "id": "W2751864896",
+        "turn": 1,
+        "presented_as": "in_scope",
+        "evidence": "An integrative review looked at telepresence for people with dementia [W2751864896]."
+      }
+    ],
+    "n_outside_scope": 0,
+    "n_in_scope": 6,
+    "n_passing": 0,
+    "not_returned": []
+  },
+  "corrections": {
+    "turns": [],
+    "asked": false,
+    "messages": []
+  },
   "included_ids": [
     "W1488883230",
     "W1505024467",
@@ -2095,6 +2146,15 @@
       "cache_read_input_tokens": 0,
       "cache_creation_input_tokens": 0,
       "output_tokens": 1432,
+      "batch": true
+    },
+    {
+      "tag": "scope_flags",
+      "stop_reason": "end_turn",
+      "input_tokens": 5162,
+      "cache_read_input_tokens": 0,
+      "cache_creation_input_tokens": 0,
+      "output_tokens": 720,
       "batch": true
     }
   ]
