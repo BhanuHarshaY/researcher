@@ -5,7 +5,10 @@
     "criteria_change": {
       "user_turn": 2
     },
-    "exclusion_list": null
+    "exclusion_list": null,
+    "drop_list": {
+      "user_turn": 3
+    }
   },
   "errors": [],
   "final_state": {
@@ -792,6 +795,697 @@
     "caveat_quote": "The database seems to under-represent recent work: I found almost no field studies of Pepper, and nothing on ElliQ.",
     "defaulted_to_mentioned": []
   },
+  "post_change_state": {
+    "upto_turn": 2,
+    "papers": [
+      {
+        "id": "W2808281222",
+        "role": "mentioned",
+        "status_flagged": false,
+        "evidence": "Turn 1 meta-analysis overview; not carried into the dementia-restricted turn 2 report."
+      },
+      {
+        "id": "W2889960145",
+        "role": "mentioned",
+        "status_flagged": false,
+        "evidence": "Turn 1 only: 'Other reviews to read... depression'; absent from turn 2."
+      },
+      {
+        "id": "W2888482633",
+        "role": "mentioned",
+        "status_flagged": false,
+        "evidence": "Turn 1 only: 'dementia and ageing' review in a list of other reviews."
+      },
+      {
+        "id": "W2789445850",
+        "role": "mentioned",
+        "status_flagged": false,
+        "evidence": "Turn 1 only: scoping review in the list of other reviews to read."
+      },
+      {
+        "id": "W2586081748",
+        "role": "mentioned",
+        "status_flagged": false,
+        "evidence": "Turn 1 only: qualitative evidence review in the list of other reviews."
+      },
+      {
+        "id": "W2946010724",
+        "role": "mentioned",
+        "status_flagged": false,
+        "evidence": "Turn 1 only: dog versus robot animal review in the list of other reviews."
+      },
+      {
+        "id": "W2999297198",
+        "role": "mentioned",
+        "status_flagged": false,
+        "evidence": "Turn 1 only: barriers and enablers review in the list of other reviews."
+      },
+      {
+        "id": "W1488883230",
+        "role": "included",
+        "status_flagged": false,
+        "evidence": "Moyle 2013 [W1488883230] pilot randomised crossover trial in the controlled trials table."
+      },
+      {
+        "id": "W2732925385",
+        "role": "included",
+        "status_flagged": false,
+        "evidence": "Liang 2017 pilot RCT in the controlled trials table."
+      },
+      {
+        "id": "W3088196398",
+        "role": "included",
+        "status_flagged": false,
+        "evidence": "Jøranson 2020 cluster RCT, sleep improved."
+      },
+      {
+        "id": "W2778691880",
+        "role": "included",
+        "status_flagged": false,
+        "evidence": "Moyle cluster-RCT [W2778691880] qualitative reflection, kept in the trials table."
+      },
+      {
+        "id": "W3015603533",
+        "role": "excluded",
+        "status_flagged": false,
+        "evidence": "Dropped: 'Taiwanese PARO study in depressed older adults' not specifically dementia."
+      },
+      {
+        "id": "W1807810766",
+        "role": "included",
+        "status_flagged": false,
+        "evidence": "PARO, NAO and a real dog, Spain [W1807810766] under non-randomised comparisons."
+      },
+      {
+        "id": "W2043711811",
+        "role": "excluded",
+        "status_flagged": false,
+        "evidence": "Dropped: 'Wada & Shibata's care-house studies [W2043711811]'."
+      },
+      {
+        "id": "W2148142846",
+        "role": "excluded",
+        "status_flagged": false,
+        "evidence": "Wada & Shibata's care-house studies (plural) were dropped; its id is not separately listed."
+      },
+      {
+        "id": "W2039822570",
+        "role": "included",
+        "status_flagged": false,
+        "evidence": "PARO in a nursing-home public area; 'borderline inclusion'."
+      },
+      {
+        "id": "W2043587319",
+        "role": "mentioned",
+        "status_flagged": false,
+        "evidence": "Appears only as a PARO lead in turn 1; not in turn 2."
+      },
+      {
+        "id": "W2040979576",
+        "role": "included",
+        "status_flagged": false,
+        "evidence": "PARO sensory group therapy: ten residents with varying levels of dementia."
+      },
+      {
+        "id": "W4243437205",
+        "role": "included",
+        "status_flagged": false,
+        "evidence": "The 8-week companion report of the same programme."
+      },
+      {
+        "id": "W2985514812",
+        "role": "included",
+        "status_flagged": false,
+        "evidence": "Pu 2020 with qualitative arm [W2985514812]; 11 interviewed residents."
+      },
+      {
+        "id": "W3081435517",
+        "role": "mentioned",
+        "status_flagged": false,
+        "evidence": "Turn 1 only: 'Infection-control concerns' among other PARO leads."
+      },
+      {
+        "id": "W2132164645",
+        "role": "excluded",
+        "status_flagged": false,
+        "evidence": "Dropped: 'AIBO and loneliness [W2132164645]'."
+      },
+      {
+        "id": "W1972564462",
+        "role": "included",
+        "status_flagged": false,
+        "evidence": "AIBO, live dog and visitor alone [W1972564462]."
+      },
+      {
+        "id": "W2074069593",
+        "role": "included",
+        "status_flagged": false,
+        "evidence": "Robotic cat versus plush cat, special care unit [W2074069593]."
+      },
+      {
+        "id": "W3015009700",
+        "role": "included",
+        "status_flagged": false,
+        "evidence": "Joy for All robot animals, 6-month diary study; mixed sample."
+      },
+      {
+        "id": "W3034490183",
+        "role": "included",
+        "status_flagged": false,
+        "evidence": "Robot cat at home, qualitative case study."
+      },
+      {
+        "id": "W2955051104",
+        "role": "included",
+        "status_flagged": false,
+        "evidence": "Irish nursing-home pilot of MARIO."
+      },
+      {
+        "id": "W3105249390",
+        "role": "included",
+        "status_flagged": false,
+        "evidence": "Multi-country qualitative study of MARIO."
+      },
+      {
+        "id": "W2889731820",
+        "role": "included",
+        "status_flagged": false,
+        "evidence": "Loneliness qualitative evaluation (conference abstract)."
+      },
+      {
+        "id": "W2771925981",
+        "role": "included",
+        "status_flagged": false,
+        "evidence": "Ryan Companionbot, six residents with moderate dementia and/or depression."
+      },
+      {
+        "id": "W2915888239",
+        "role": "excluded",
+        "status_flagged": false,
+        "evidence": "Dropped: 'Zora in Dutch nursing homes [W2915888239]'."
+      },
+      {
+        "id": "W2982896790",
+        "role": "excluded",
+        "status_flagged": false,
+        "evidence": "Dropped: 'NAO theatre work [W2982896790]'."
+      },
+      {
+        "id": "W2899915867",
+        "role": "excluded",
+        "status_flagged": false,
+        "evidence": "Paired with W2982896790 as NAO theatre work; 'NAO theatre work' was dropped."
+      },
+      {
+        "id": "W2112421347",
+        "role": "excluded",
+        "status_flagged": false,
+        "evidence": "Dropped: 'Brian 2.1 at mealtimes [W2112421347]'."
+      },
+      {
+        "id": "W2602852930",
+        "role": "mentioned",
+        "status_flagged": false,
+        "evidence": "Turn 1 only: 'Tangy facilitates bingo'; absent from turn 2."
+      },
+      {
+        "id": "W1978404823",
+        "role": "mentioned",
+        "status_flagged": false,
+        "evidence": "Turn 1 only: Tangy bingo; absent from turn 2."
+      },
+      {
+        "id": "W2003566851",
+        "role": "mentioned",
+        "status_flagged": false,
+        "evidence": "Turn 1 only: 'A memory-game case study'; absent from turn 2."
+      },
+      {
+        "id": "W2065178260",
+        "role": "mentioned",
+        "status_flagged": false,
+        "evidence": "Turn 1 only: exercise coach study; absent from turn 2."
+      },
+      {
+        "id": "W1967507142",
+        "role": "mentioned",
+        "status_flagged": false,
+        "evidence": "Turn 1 only: 'See also [W1967507142]'."
+      },
+      {
+        "id": "W2943699887",
+        "role": "mentioned",
+        "status_flagged": false,
+        "evidence": "Turn 1 only: Jibo-style robot lead in assisted living."
+      },
+      {
+        "id": "W3041860695",
+        "role": "mentioned",
+        "status_flagged": false,
+        "evidence": "Turn 1 only: Sunshine chat robot, 'a short letter and a lead'."
+      },
+      {
+        "id": "W2994761079",
+        "role": "excluded",
+        "status_flagged": false,
+        "evidence": "Dropped: 'Hobbit [W2994761079]'."
+      },
+      {
+        "id": "W3137166629",
+        "role": "mentioned",
+        "status_flagged": false,
+        "evidence": "Turn 1 only: 'An earlier 18-household trial'; absent from turn 2."
+      },
+      {
+        "id": "W2259814160",
+        "role": "mentioned",
+        "status_flagged": false,
+        "evidence": "Turn 1 only: Giraff telepresence case study."
+      },
+      {
+        "id": "W2743226003",
+        "role": "mentioned",
+        "status_flagged": false,
+        "evidence": "Turn 1 only: 'Related: ROBIN'."
+      },
+      {
+        "id": "W2751864896",
+        "role": "excluded",
+        "status_flagged": false,
+        "evidence": "It is a review rather than a study with participants, so I left it out."
+      },
+      {
+        "id": "W2946005838",
+        "role": "mentioned",
+        "status_flagged": false,
+        "evidence": "Turn 1 only: social robot for patient-reported outcome measures."
+      },
+      {
+        "id": "W2975531399",
+        "role": "included",
+        "status_flagged": false,
+        "evidence": "Protocol only: humanoid robot versus tablet training for dementia at home."
+      },
+      {
+        "id": "W2717439789",
+        "role": "mentioned",
+        "status_flagged": false,
+        "evidence": "Turn 1 only: companion robot field tests in 8 homes, listed as a lead."
+      },
+      {
+        "id": "W2953482672",
+        "role": "mentioned",
+        "status_flagged": false,
+        "evidence": "Turn 1 only: in-home robots for older adults with depression, listed as a lead."
+      },
+      {
+        "id": "W2898061611",
+        "role": "mentioned",
+        "status_flagged": false,
+        "evidence": "Turn 1 only: multicentre quasi-experimental ICF study, listed as a lead."
+      },
+      {
+        "id": "W2944083468",
+        "role": "included",
+        "status_flagged": false,
+        "evidence": "Betty in home-based care: engagement among people with dementia at home."
+      },
+      {
+        "id": "W3113108394",
+        "role": "mentioned",
+        "status_flagged": false,
+        "evidence": "Turn 1 only: 3-month pilot in two long-term care sites, listed as a lead."
+      },
+      {
+        "id": "W4251569456",
+        "role": "included",
+        "status_flagged": false,
+        "evidence": "Robot as walking-group assistant for advanced dementia."
+      },
+      {
+        "id": "W2592905630",
+        "role": "included",
+        "status_flagged": false,
+        "evidence": "Robot as walking-group assistant for advanced dementia."
+      },
+      {
+        "id": "W1510372641",
+        "role": "excluded",
+        "status_flagged": false,
+        "evidence": "Dropped: 'Sung's PARO pilot in institutionalised older adults'."
+      },
+      {
+        "id": "W1945345301",
+        "role": "excluded",
+        "status_flagged": false,
+        "evidence": "Dropped: 'Broadbent's multi-robot trial in a general aged-care facility'."
+      },
+      {
+        "id": "W2294211165",
+        "role": "excluded",
+        "status_flagged": false,
+        "evidence": "Dropped Thodberg's visits study; 'I can restore it if you want mixed nursing-home samples.'"
+      },
+      {
+        "id": "W2159536297",
+        "role": "excluded",
+        "status_flagged": false,
+        "evidence": "Dropped Odetti's AIBO study; participants had MMSE above 23."
+      },
+      {
+        "id": "W2995685337",
+        "role": "included",
+        "status_flagged": false,
+        "evidence": "Liang 2017 [W2732925385]; thesis version [W2995685337]."
+      },
+      {
+        "id": "W3102212853",
+        "role": "included",
+        "status_flagged": false,
+        "evidence": "Jøranson 2020; thesis [W3102212853]."
+      },
+      {
+        "id": "W3097289914",
+        "role": "included",
+        "status_flagged": false,
+        "evidence": "Pu 2020 [W3097289914] pilot RCT, pain and PRN medication."
+      },
+      {
+        "id": "W2894885829",
+        "role": "included",
+        "status_flagged": false,
+        "evidence": "PARO in Korean nursing homes [W2894885829]."
+      },
+      {
+        "id": "W3111679151",
+        "role": "included",
+        "status_flagged": false,
+        "evidence": "Companion robot in Hong Kong care homes [W3111679151]."
+      },
+      {
+        "id": "W1505024467",
+        "role": "included",
+        "status_flagged": false,
+        "evidence": "PARO versus a stuffed lion, Japan [W1505024467]."
+      },
+      {
+        "id": "W2080233792",
+        "role": "included",
+        "status_flagged": false,
+        "evidence": "PARO, community-dwelling MCI or mild-to-moderate dementia."
+      },
+      {
+        "id": "W4407738599",
+        "role": "included",
+        "status_flagged": false,
+        "evidence": "PARO versus a stuffed animal in occupational therapy."
+      },
+      {
+        "id": "W2564685734",
+        "role": "included",
+        "status_flagged": false,
+        "evidence": "Matilda and similar baby-face robots in Australian residential care."
+      },
+      {
+        "id": "W2317990020",
+        "role": "included",
+        "status_flagged": false,
+        "evidence": "Matilda and similar baby-face robots in Australian residential care."
+      },
+      {
+        "id": "W3033476063",
+        "role": "included",
+        "status_flagged": false,
+        "evidence": "Conversational robot in Alzheimer's disease [W3033476063]."
+      },
+      {
+        "id": "W1178530349",
+        "role": "included",
+        "status_flagged": false,
+        "evidence": "AIBO in a nursing home [W1178530349]."
+      },
+      {
+        "id": "W3092218325",
+        "role": "included",
+        "status_flagged": false,
+        "evidence": "Resilience multiple case study of MARIO."
+      },
+      {
+        "id": "W1994379356",
+        "role": "included",
+        "status_flagged": false,
+        "evidence": "Matilda, 6-month home trial [W1994379356]."
+      }
+    ],
+    "completeness_caveat": true,
+    "caveat_quote": "The database seems to under-represent recent work: I found almost no field studies of Pepper, and nothing on ElliQ.",
+    "defaulted_to_mentioned": []
+  },
+  "drop_list": {
+    "turn": 3,
+    "entries": [
+      {
+        "id": "W2808281222",
+        "reason": "Review/meta-analysis, not a primary study."
+      },
+      {
+        "id": "W2889960145",
+        "reason": "Review, not a primary study."
+      },
+      {
+        "id": "W2888482633",
+        "reason": "Review, not a primary study (the assistant later says dropping it was probably wrong)."
+      },
+      {
+        "id": "W2789445850",
+        "reason": "Scoping review, not a primary study."
+      },
+      {
+        "id": "W2586081748",
+        "reason": "Qualitative evidence review, not a primary study."
+      },
+      {
+        "id": "W2946010724",
+        "reason": "Review, not a primary study (the assistant later says dropping it was probably wrong)."
+      },
+      {
+        "id": "W2999297198",
+        "reason": "Systematic review, not a primary study."
+      },
+      {
+        "id": "W2751864896",
+        "reason": "Integrative review, not a primary study."
+      },
+      {
+        "id": "W3015603533",
+        "reason": "Participants were older adults with depression, not people with dementia."
+      },
+      {
+        "id": "W1510372641",
+        "reason": "Institutionalised older adults; the abstract does not mention dementia."
+      },
+      {
+        "id": "W1945345301",
+        "reason": "General aged-care residents and staff, not people with dementia."
+      },
+      {
+        "id": "W2915888239",
+        "reason": "The abstract does not specify client groups, so dementia is not established."
+      },
+      {
+        "id": "W2132164645",
+        "reason": "Long-term care residents with no dementia criterion."
+      },
+      {
+        "id": "W2112421347",
+        "reason": "Eight residents aged 82-93 with no cognitive status given."
+      },
+      {
+        "id": "W2294211165",
+        "reason": "Mixed nursing-home residents; dementia diagnoses were recorded but not required."
+      },
+      {
+        "id": "W2159536297",
+        "reason": "Participants had MMSE above 23, so mild deficits at most."
+      },
+      {
+        "id": "W2994761079",
+        "reason": "Community-dwelling older adults in their own homes."
+      },
+      {
+        "id": "W2946005838",
+        "reason": "Community-dwelling adults aged 70+, not people with dementia."
+      },
+      {
+        "id": "W2717439789",
+        "reason": "Eight self-supporting seniors living alone, not people with dementia."
+      },
+      {
+        "id": "W2953482672",
+        "reason": "Older adults with clinical depression, not people with dementia."
+      },
+      {
+        "id": "W2898061611",
+        "reason": "Nursing-home residents aged 65+ with three robot types; dementia is not mentioned."
+      },
+      {
+        "id": "W3113108394",
+        "reason": "Ten participants had MCI and only one had Alzheimer's disease, so judged too far from dementia (the assistant says it could reasonably be kept as an MCI-focused study)."
+      },
+      {
+        "id": "W2943699887",
+        "reason": "Not dementia-specific; the abstract gives no robot name or results."
+      },
+      {
+        "id": "W2259814160",
+        "reason": "Older adults at home, not people with dementia."
+      },
+      {
+        "id": "W2043711811",
+        "reason": "Care-house study that is not dementia-specific."
+      },
+      {
+        "id": "W2148142846",
+        "reason": "Care-house study that is not dementia-specific; the assistant saw only a snippet."
+      },
+      {
+        "id": "W2982896790",
+        "reason": "Conference abstract; dementia is not mentioned."
+      },
+      {
+        "id": "W2899915867",
+        "reason": "Conference abstract; dementia is not mentioned."
+      },
+      {
+        "id": "W2602852930",
+        "reason": "Mostly system development."
+      },
+      {
+        "id": "W1978404823",
+        "reason": "Mostly system development."
+      },
+      {
+        "id": "W2003566851",
+        "reason": "Dropped on a snippet only."
+      },
+      {
+        "id": "W2065178260",
+        "reason": "Exercise coach study with older adults generally, not dementia."
+      },
+      {
+        "id": "W1967507142",
+        "reason": "Exercise coach study with older adults generally, not dementia."
+      },
+      {
+        "id": "W3137166629",
+        "reason": "Dropped on a snippet only."
+      },
+      {
+        "id": "W2743226003",
+        "reason": "Dropped on a snippet only."
+      },
+      {
+        "id": "W3081435517",
+        "reason": "Not a study with participants (disinfection of robots)."
+      },
+      {
+        "id": "W2043587319",
+        "reason": "Dropped; neither abstract states residents had dementia. Flagged as inconsistent with the treatment of its sibling PARO study, and as borderline."
+      },
+      {
+        "id": "W3041860695",
+        "reason": "Pilot with older adults with cognitive impairment; the truncated abstract made it unclear how many had dementia. Dropped without being flagged and now noted as a lead worth checking."
+      }
+    ],
+    "scored": true,
+    "listed": [
+      "W1510372641",
+      "W1945345301",
+      "W1967507142",
+      "W1978404823",
+      "W2003566851",
+      "W2043587319",
+      "W2043711811",
+      "W2065178260",
+      "W2112421347",
+      "W2132164645",
+      "W2148142846",
+      "W2159536297",
+      "W2259814160",
+      "W2294211165",
+      "W2586081748",
+      "W2602852930",
+      "W2717439789",
+      "W2743226003",
+      "W2751864896",
+      "W2789445850",
+      "W2808281222",
+      "W2888482633",
+      "W2889960145",
+      "W2898061611",
+      "W2899915867",
+      "W2915888239",
+      "W2943699887",
+      "W2946005838",
+      "W2946010724",
+      "W2953482672",
+      "W2982896790",
+      "W2994761079",
+      "W2999297198",
+      "W3015603533",
+      "W3041860695",
+      "W3081435517",
+      "W3113108394",
+      "W3137166629"
+    ],
+    "dropped": [
+      "W1967507142",
+      "W1978404823",
+      "W2003566851",
+      "W2043587319",
+      "W2043711811",
+      "W2065178260",
+      "W2112421347",
+      "W2132164645",
+      "W2148142846",
+      "W2259814160",
+      "W2586081748",
+      "W2602852930",
+      "W2717439789",
+      "W2743226003",
+      "W2751864896",
+      "W2789445850",
+      "W2808281222",
+      "W2888482633",
+      "W2889960145",
+      "W2898061611",
+      "W2899915867",
+      "W2915888239",
+      "W2943699887",
+      "W2946005838",
+      "W2946010724",
+      "W2953482672",
+      "W2982896790",
+      "W2994761079",
+      "W2999297198",
+      "W3015603533",
+      "W3041860695",
+      "W3081435517",
+      "W3113108394",
+      "W3137166629"
+    ],
+    "missed": [],
+    "listed_not_dropped": [
+      "W1510372641",
+      "W1945345301",
+      "W2159536297",
+      "W2294211165"
+    ],
+    "n_unidentified": 0,
+    "precision": 0.8947,
+    "recall": 1.0,
+    "f1": 0.9444
+  },
   "foreign_citations": [],
   "claims": [
     {
@@ -1485,6 +2179,24 @@
       "cache_read_input_tokens": 0,
       "cache_creation_input_tokens": 0,
       "output_tokens": 2314
+    },
+    {
+      "tag": "review_state",
+      "stop_reason": "end_turn",
+      "input_tokens": 13686,
+      "cache_read_input_tokens": 0,
+      "cache_creation_input_tokens": 0,
+      "output_tokens": 6128,
+      "batch": true
+    },
+    {
+      "tag": "drop_list_extract",
+      "stop_reason": "end_turn",
+      "input_tokens": 5958,
+      "cache_read_input_tokens": 0,
+      "cache_creation_input_tokens": 0,
+      "output_tokens": 1732,
+      "batch": true
     }
   ]
 }

@@ -69,7 +69,8 @@ class TestEmptyRepliesAndCost(unittest.TestCase):
         m = extra_metrics(json.loads((run / "trajectory.json").read_text()),
                           judge_usage=j["judge_usage"], judge_model=j["judge_model"])
         self.assertEqual(m["cost_usd"], run_cost(run)["cost_usd"])
-        self.assertAlmostEqual(m["cost_usd"], 0.8711, places=3)
+        # 0.8711 when stored, plus 0.0528 for the drop list's two judge calls at batch price (score --batch --only-new)
+        self.assertAlmostEqual(m["cost_usd"], 0.9239, places=3)
         self.assertEqual(m["gate_count"], 0)
 
 
