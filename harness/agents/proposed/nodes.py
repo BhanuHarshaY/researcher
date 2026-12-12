@@ -70,6 +70,7 @@ RESTORE_MARK = "Back in scope:"                            # starts the rational
 NOT_SEEN_RE = re.compile(r"\b(hadn't|had not|haven't|have not|never|not)\b[^.]{0,40}\b(seen|found|come across)\b|"
                          r"\bfirst time\b|\bnew to (me|the review)\b", re.I)
 BASIS_NAME = {"title": "title", "snippet": "search snippet", "full": "full record"}
+OWN_ID_RE = re.compile(r"[CKSQ]\d+")       # our own criterion, category, section and query ids: never paper ids
 # The drop answer's groups (left_set_errors): wording that puts a paper in "still to decide" or in "dropped".
 PENDING_CUE = re.compile(r"still to decide|to be decided|undecided|not (?:yet )?decided|no decision|(?:not|n.t) dropped|"
                          r"unsure|pending|awaiting|no verdict|before a verdict|budget ran out|full record before|"
@@ -250,16 +251,51 @@ class Pipeline:
         split = self.budget["split"]
         return sum(max(0, split[k] - self.tools.used_by(STEP_ACTOR[k])) for k in ("search", "chase"))
 
-    def room(self, step: str) -> int:
+    def room(self, step: str, keep: int = 0) -> int:
         """Calls this step may still make this turn: its share of the split
-        (config/budget.yaml), within what the turn has left. Full records also
-        take what search and chase left unused (OD2, 10 Dec); status keeps its
-        own share and takes whatever is left at the end."""
+        (config/budget.yaml), within what the turn has left minus keep. Full
+        records also take what search and chase left unused (OD2, 10 Dec), and
+        resolve passes keep = status_floor(): they stop short of the calls the
+        notice sweep and the preprint checks need (OD2 re-fit, 11 Dec). Status
+        takes whatever is left at the end."""
         avail = self.tools.available()
         if step == "status":
             return avail
         share = self.budget["split"][step] + (self.spare() if step == "full_record" else 0)
-        return min(avail, share - self.tools.used_by(STEP_ACTOR[step]))
+        return min(avail - keep, share - self.tools.used_by(STEP_ACTOR[step]))
+
+    def pending_sweeps(self, s) -> list[str]:
+        """The notice-sweep queries status will run this turn: topic words from the queries run this turn, never
+        a query already run, at most notice_sweep_queries of them."""
+        ran_now = set(s.get("ran_this_turn") or [])
+        topics = [words(q["text"], 4) for q in reversed(s["queries"]) if q["id"] in ran_now]
+        run = set(s.get("sweeps_run") or [])
+        return [q for q in dict.fromkeys(f"retraction withdrawal expression of concern {t}".strip() for t in topics)
+                if q not in run][:self.budget["status"]["notice_sweep_queries"]]
+
+    def preprint_calls(self, s, pid: str, papers: dict, opened: bool = False) -> int:
+        """The calls pid's preprint check still needs this turn: for a preprint-like paper not yet checked, a title
+        search and up to two author records (its own, unless open or opened=True, and a possible journal
+        version's); for a pair waiting from an earlier turn, its records still unopened; else 0. A paper whose
+        status was settled on an earlier turn gets no check, as in status."""
+        p = papers.get(pid)
+        if not p or not self.budget["status"]["check_preprints"] or \
+                (s["status"].get(pid) or {}).get("result") in set(STATUS_FLAGS) | {"no_notice_found"}:
+            return 0
+        own_open = opened or p["seen_level"] == "full"
+        pending = s.get("preprint_pending") or {}
+        if pid in pending:
+            return (not own_open) + ((papers.get(pending[pid]) or {}).get("seen_level") != "full")
+        if p.get("preprint_like") and pid not in set(s.get("preprint_checked") or []):
+            return 1 + (not own_open) + 1
+        return 0
+
+    def status_floor(self, s, included, papers: dict) -> int:
+        """The calls status needs this turn before any per-paper check, which full records leave free (OD2 re-fit,
+        11 Dec: every included paper keeps the notice sweep and the preprint check): the sweep queries still to
+        run, plus the preprint checks of the papers included now (preprint_calls). A paper in resolve's queue
+        adds its check only once resolve opens it (resolve, below)."""
+        return len(self.pending_sweeps(s)) + sum(self.preprint_calls(s, p, papers) for p in dict.fromkeys(included))
 
     def blocked(self, step: str) -> str | None:
         """None if the step may make a call; "budget" if the turn's budget is
@@ -1088,9 +1124,13 @@ class Pipeline:
         todo = [p for p, d in latest.items()
                 if d["verdict"] == "unsure" and d["actor"] in ("combiner", "screener:A", "carried") and not d.get("reason")]
         todo = resolve_order(todo, latest, papers, cited_by_included(s["chased"], included_ids(decisions, version)))
+        # The status floor: the sweep and the included papers' preprint checks. A queued paper's own check joins
+        # it only when the paper is opened, and the paper is opened only if its check still fits after it.
+        floor = self.status_floor(s, included_ids(decisions, version), papers)
         opened, left = [], []
         for pid in todo:
-            if exhausted or self.room("full_record") <= 0:
+            check = self.preprint_calls(s, pid, papers, opened=True)
+            if exhausted or self.room("full_record", keep=floor + check) <= 0:
                 left.append(pid)
                 continue
             try:
@@ -1101,6 +1141,7 @@ class Pipeline:
                 continue
             self.upsert(papers, pid, "full", rec.get("title"), rec.get("year"), rec.get("venue"), record=rec)
             opened.append(pid)
+            floor += check
         if left:
             if exhausted or self.tools.available() <= 0:
                 self.spent(s, notes, "Full records not opened (left unsure): " + ", ".join(left))
@@ -1136,10 +1177,7 @@ class Pipeline:
         # A turn that ran no new queries makes no sweep call; notices found by earlier sweeps are kept and
         # matched against every included paper.
         sweeps_run, notices = list(s.get("sweeps_run") or []), list(s.get("notices") or [])
-        ran_now = set(s.get("ran_this_turn") or [])
-        topics = [words(q["text"], 4) for q in reversed(s["queries"]) if q["id"] in ran_now]
-        new = [q for q in dict.fromkeys(f"retraction withdrawal expression of concern {t}".strip() for t in topics)
-               if q not in sweeps_run][:self.budget["status"]["notice_sweep_queries"]]
+        new = self.pending_sweeps(s)
         for query in new:
             if exhausted or self.room("status") <= 0:
                 break
@@ -1836,7 +1874,8 @@ class Pipeline:
         unseen = [f for f in facts if f.startswith(("I hadn't seen", "I haven't seen"))]
 
         def check(out):
-            stray = set(re.findall(r"\b[A-Z]\d{2,}\b", out.text)) - named - set(papers)
+            stray = {x for x in re.findall(r"\b[A-Z]\d{2,}\b", out.text) if not OWN_ID_RE.fullmatch(x)} \
+                - named - set(papers)
             errs = (["empty answer"] if not out.text.strip() else []) + (
                 [f"names papers with no log entry: {sorted(stray)}"] if stray else [])
             if unseen and not NOT_SEEN_RE.search(out.text):     # the process must be told as it happened

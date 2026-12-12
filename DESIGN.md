@@ -1345,6 +1345,7 @@ to an old one. Until Dec 2, owners may adjust their "owner default" decisions
 | 11 Dec 2026 | Screening (below): screener B gets its recall-oriented prompt, and A/C and `resolve` full prompts; quotes are matched with accents, curly quotes and dashes normalized too, and stored as the seen text has them; `resolve` opens splits first, then unsures, then title-only papers by citations from included papers; a combined include or unsure takes the category two screeners chose. PR #16 review: `resolve` uses B's evidence standard and never overrules two screeners on a judgement call; it keeps the screeners' category; every title-only exclude by A, and every exclude by A of a paper the previous version included (partial re-screen), also goes to B (OD6) | Screening (Phase 1): B had A's placeholder prompt; a stored quote could fail the contract's verbatim check; one screener's category could exclude a paper by scope. Review run on dev1: `resolve` excluded two papers two screeners had included | Pending team review |
 | 11 Dec 2026 | Extra metrics (§7.2): `reward.json` gains an `extra_metrics` key, written at scoring for both agents (`harness/metrics/extra.py`): `gate_count`, `gate_rounds`, `gate_edits`, `gate_items_shown`, `gate_time_s`, `empty_replies`, `cost_usd`. Gates count as the channel records them, so gates the agent approves by itself (`auto`) aren't counted; `gate_time_s` is null when no person answered; `cost_usd` is priced by `harness/llm/pricing.py`, so it equals `cost.json`. `summarize` adds them as a separate block. The judge-based §7.2 metrics come later | Metrics (Phase 1): the new metrics that need no judge | Pending team review |
 | 11 Dec 2026 | Batch scoring (§7.1): `harness.metrics.score --batch [--wait]` (`harness/metrics/batch.py`). The scoring code is unchanged; the judge's calls are answered from a store of Message Batches results kept by a hash of each request (`runs/_judge_batches/`, gitignored), and each pass sends the requests still unanswered as one batch, so scoring takes as many batches as the judge has dependent rounds (usually two). Judge usage from a batch carries `"batch": true` in `judgments.json`, and `harness/llm/pricing.py` charges it at half price; `cost.json` is rewritten with the judge. A failed request is sent once more, then counts as a judge error | Scoring (Phase 1): every paid run is scored through the Batch API | Pending team review |
+| 11 Dec 2026 | OD2 re-fit (below): the split becomes search 10, chase 5, full records 19, status 2; full records leave the calls the notice sweep and the preprint checks need (the status floor), so only per-paper status checks give way. The 7 Dec OD2 entry is unchanged | The full-record share of 13 was provisional; with screener B recall-oriented, dev1 Gemini runs wanted 18–45 records per working turn and opened 15–16 | Pending team agreement |
 
 ### 2 Dec 2026: Contracts v1 clarifications
 
@@ -1999,3 +2000,84 @@ Added in the PR #16 review (also pending team review):
    way on turn 2: resolve had included both on turn 1, and neither exclude
    was in the 20% sample. The budget re-fit's run will measure the added
    model calls.
+
+### 11 Dec 2026: OD2 re-fit: full records 19, status 2, and the status floor
+
+**Status: pending team agreement** (`fix/agents-budget-refit`). This
+replaces the provisional full-record share in the 7 Dec OD2 entry, which
+said it would be set again from the first real screening runs; that entry is
+unchanged. The cap (40), the reserve (4) and the seeds (4) are unchanged.
+
+**What the real runs showed.** These are the three dev1 Gemini runs (the
+steering run of 10 Dec, the PR #16 review run and the #16 fix run). On every
+working turn:
+- **Status** spent 8 calls: 2 sweep queries and 6 per-paper checks. Dev1 has
+  no preprint-like papers, so its preprint checks cost nothing.
+- **Full records** opened 15–16: the share of 13 plus the 2–3 searches left
+  unused.
+- **Since B became recall-oriented,** resolve wanted 31–35 records on turn 1
+  and 28–45 on turn 2; turn 1 had 28–34 splits, against 13 before. The
+  papers left over carry into later turns. At the end of turn 2, 12 and 29
+  papers were left unsure because the budget ran out.
+
+**The split** (`config/budget.yaml`): search 10, chase 5, full records 19,
+status 2 (the notice sweep's two queries). This follows OD2's order: full
+records come before per-paper status, seeds stay at 4, and every included
+paper keeps the notice sweep and the preprint check.
+
+**The status floor (code).** With status at 2, full records could take the
+calls the preprint check needs. Case 1's turn 1 needs 4 preprint title
+searches in the fake fit, plus up to 2 author records per possible journal
+version in the agent. So resolve passes a floor to `room("full_record")`, and
+full records stop short of it (`Pipeline.status_floor`,
+`Pipeline.preprint_calls`). The floor counts:
+- the sweep queries still to run this turn;
+- for each included preprint-like paper that hasn't had its preprint check,
+  a title search plus up to two author records (its own, unless already
+  opened, and its possible journal version's);
+- for a pair waiting from an earlier turn, its records still unopened.
+
+A paper in resolve's queue adds its own check to the floor only once resolve
+opens it, because an unopened paper stays unsure and needs no check that
+turn. A preprint-like paper in the queue is opened only if its check still
+fits after it (its record plus a title search and a possible journal
+version's record); otherwise it is left for the budget, and resolve goes on
+to the next paper. This was tightened in the same PR. In the first re-fit
+run, the floor reserved 3 calls on turns 1 and 2 for a queued SSRN paper
+that was never opened. Status then spent them on per-paper checks, so turns
+1 and 2 opened 19 records instead of about 22.
+
+Papers whose status was settled on an earlier turn get no check, as in
+`status`. Calls the floor keeps but status doesn't use go to per-paper
+checks, which take whatever is left. `harness/budget_fit.py` applies the same
+rule. Its preprint check is one title search, and like the agent it goes on
+past a record that doesn't fit. `design/budget_fit.md` is regenerated: only
+the header changes, because the fake screener never needs more than 13
+records.
+
+**What it would have changed on the three runs.** The replay re-runs each
+working turn's real searches, chase, resolve queue (in resolve's order) and
+status needs under the new split. Its "now" row reproduces each run's
+actual counts. On busy turns, full records open about 22 instead of 16, and
+per-paper checks drop from 6 to 0. Papers left unsure on the busiest turn and
+at the end of turn 4:
+
+| Run | Busiest turn: now → re-fit | End of turn 4: now → re-fit | Sweep-only at the end: now → re-fit |
+|---|---|---|---|
+| steering | turn 2: 17 → 11 | 5 → 0 | 6 → 11 |
+| #16 review | turn 1: 19 → 13 | 3 → 0 | 5 → 13 |
+| #16 fix | turn 2: 29 → 17 | 16 → 0 | 3 → 19 |
+
+The replay doesn't model what the extra records decide. A newly included
+paper adds status work later, so the sweep-only figures are a lower bound.
+No paper is shown as checked when it wasn't: each stays `sweep only` at G2,
+as the 7 Dec entry describes.
+
+**Plan card wording** (an interface change, §3.3). The card now says "full
+records: N, plus any searches and citation lists left unused, always leaving
+the calls the notice sweep and preprint checks need; status checks: N for the
+notice sweep, then preprint checks, then one-by-one checks with whatever is
+left". `design/samples/gate_plan.txt` and the plan gate in
+`design/samples/gate_messages.json` changed in the same way (§3.7).
+
+**Measured again** on the next dev1 Gemini run; see the PR.

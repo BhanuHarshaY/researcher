@@ -377,8 +377,10 @@ class TestRetrievalDetails(unittest.TestCase):
         agent, rec = make_agent()
         agent.respond(TASK, turn=1)
         text = next(e["gate"]["text"] for e in events(rec, "gate_request") if e["gate"]["kind"] == "plan")
-        self.assertIn("status checks: at least 8, plus any budget the other steps leave unused; 4 in reserve", text)
-        self.assertNotIn("8 status checks", text)
+        self.assertIn("full records: 19, plus any searches and citation lists left unused, always leaving the calls "
+                      "the notice sweep and preprint checks need; status checks: 2 for the notice sweep, then preprint "
+                      "checks, then one-by-one checks with whatever is left; 4 in reserve", text)
+        self.assertNotIn("2 status checks", text)
 
     def test_note_when_only_a_seeds_citations_were_skipped(self):
         from harness.config import load_budget

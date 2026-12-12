@@ -165,7 +165,7 @@ class Fit:
             setattr(self, k, v)
 
     # ---------- budget per step ----------
-    def room(self, step: str) -> int:
+    def room(self, step: str, keep: int = 0) -> int:
         if self.split is None:
             return 10 ** 9
         avail = self.tools.available()
@@ -174,10 +174,25 @@ class Fit:
         share = self.split[step]
         if step == "full_record":            # plus the calls search and chase left unused this turn (as the agent)
             share += sum(max(0, self.split[k] - self.tools.used_by(ACTOR[k])) for k in ("search", "chase"))
-        return min(avail, share - self.tools.used_by(ACTOR[step]))
+        return min(avail - keep, share - self.tools.used_by(ACTOR[step]))
 
-    def call(self, step, name, args):
-        if self.room(step) <= 0:
+    def pending_sweeps(self) -> list[str]:
+        sweeps = [f"retraction withdrawal expression of concern {t}" for t in dict.fromkeys(self.new_topics)]
+        return [q for q in sweeps if q not in self.sweeps_run][:self.budget["status"]["notice_sweep_queries"]]
+
+    def preprint_calls(self, pid) -> int:
+        """The fit's preprint check for pid: one title search (it opens no author records), or 0."""
+        return int(self.budget["status"]["check_preprints"] and pid not in self.status_done
+                   and pid not in self.preprint_checked
+                   and bool(PREPRINT_RE.search((self.seen.get(pid) or {}).get("venue") or "")))
+
+    def status_floor(self, included) -> int:
+        """As the agent's status_floor (OD2 re-fit, 11 Dec): full records leave the calls the notice sweep and the
+        included papers' preprint checks need; a paper waiting for its record adds its check once opened."""
+        return len(self.pending_sweeps()) + sum(self.preprint_calls(p) for p in dict.fromkeys(included))
+
+    def call(self, step, name, args, keep: int = 0):
+        if self.room(step, keep) <= 0:
             raise BudgetExhausted(self.tools.used, self.tools.cap, name)
         return self.tools.call(name, args, actor=ACTOR[step])[0]
 
@@ -264,13 +279,17 @@ class Fit:
                 self.screened.add(pid)
                 if seeded(pid, INCLUDE_RATE, "include"):
                     to_open.append(pid)
-        # full records
-        for k, pid in enumerate(to_open):
+        # full records, leaving the calls the sweep and the preprint checks need: the included papers' now, and a
+        # paper's own once it is opened (it is opened only if its check still fits), as the agent does
+        floor = self.status_floor(self.included + new_inc)
+        for pid in to_open:
+            check = self.preprint_calls(pid)
             try:
-                rec = self.call("full_record", "get_paper", {"id": pid})
-            except BudgetExhausted:
-                left["records_not_opened"] = len(to_open) - k
-                break
+                rec = self.call("full_record", "get_paper", {"id": pid}, keep=floor + check)
+            except BudgetExhausted:                          # a later paper with no check may still fit
+                left["records_not_opened"] += 1
+                continue
+            floor += check
             self.note(pid, "full", rec.get("venue"))
             if seeded(pid, INCLUDE_RATE, "include") or self.seen[pid]["level"] == "full":
                 new_inc.append(pid)                          # worst case for status: every opened one stays in
@@ -282,9 +301,7 @@ class Fit:
         todo = [p for p in self.included if p not in self.status_done]
         if not todo:
             return
-        sweeps = [f"retraction withdrawal expression of concern {t}" for t in dict.fromkeys(self.new_topics)]
-        sweeps = [q for q in sweeps if q not in self.sweeps_run][:self.budget["status"]["notice_sweep_queries"]]
-        for q in sweeps:                              # only new topic words: no sweep is run twice
+        for q in self.pending_sweeps():                              # only new topic words: no sweep is run twice
             try:
                 self.call("status", "search_papers", {"query": q, "year_from": None, "limit": 20})
             except BudgetExhausted:
@@ -348,8 +365,10 @@ def markdown(results: dict, budget: dict) -> str:
              f"{budget['reserve']}, so {budget['cap'] - budget['reserve']} calls for the work. Split in "
              f"`config/budget.yaml`: search {sp['search']}, chase {sp['chase']}, full records {sp['full_record']}, "
              f"status {sp['status']}. Full records also get the calls search and chase left unused this turn, and "
-             f"status gets whatever is left at the end. The full-record share is provisional: it rests on the fake "
-             f"screener and is set again once real screening runs.", "",
+             f"status gets whatever is left at the end; full records leave the calls the notice sweep and the "
+             f"preprint checks need, so only per-paper status checks give way. The full-record share was set from "
+             f"the dev1 Gemini runs (DESIGN.md §12, 11 Dec re-fit): the fake screener here needs far fewer records "
+             f"than real screening does.", "",
              "Every turn starts from the state the capped run reaches, so what earlier turns left undone (such as "
              "included papers not yet checked one by one) carries over. \"Needed\" is the turn run with no cap from "
              "that state; \"Used\" is the same turn under the split.", "",

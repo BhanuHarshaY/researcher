@@ -182,7 +182,7 @@ class TestFullRecordsUseSpareCalls(unittest.TestCase):
             agent.tools.search_papers("retrieval practice", actor="code:retrieve")
         agent.tools.get_references("T001", actor="code:chase")
         self.assertEqual(p.spare(), 6 + 4)
-        self.assertEqual(p.room("full_record"), 13 + 10)
+        self.assertEqual(p.room("full_record"), 19 + 10)
         for _ in range(3):
             agent.tools.get_citations("T001", actor="code:status")      # status calls don't add to the spare
         self.assertEqual(p.spare(), 10)
