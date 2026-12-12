@@ -225,9 +225,9 @@ have added after it. Only case 3 uses it (threshold 0.6).
 ### Extra metrics (DESIGN.md §7.2)
 
 Scoring also writes these under a separate `extra_metrics` key, for both
-agents. All but `drop_list_f1` come from the run files alone
-(`harness/metrics/extra.py`), with no judge calls. The baseline has no gates,
-so its gate metrics are 0.
+agents. All but `drop_list_f1`, `scope_flag_rate` and `interventions` come from
+the run files alone (`harness/metrics/extra.py`), with no judge calls. The
+baseline has no gates, so its gate metrics are 0.
 
 | Name | Definition |
 |---|---|
@@ -239,6 +239,8 @@ so its gate metrics are 0.
 | `empty_replies` | Agent messages with no text |
 | `cost_usd` | Agent + sim user + judge, from token usage × `prices_usd_per_mtok`; the same total as `cost.json`. `null` when a model has no price |
 | `drop_list_f1` | F1 between the papers the agent says it dropped, in its answer to the scripted drop question, and the papers it actually dropped. `null` when the case has no drop question, the run didn't answer it, or there was no first map |
+| `scope_flag_rate` | Off-scope papers presented as outside the scope ÷ off-scope papers presented, each judged in the message that first names it. `null` when no off-scope paper was presented |
+| `interventions` | `gate_edits` plus the researcher's messages the judge labels as corrections. Scripted messages don't count |
 
 Gates the agent approves by itself (the per-turn gate limit, or the round
 limit) aren't shown to the user, so they aren't counted.
@@ -271,8 +273,56 @@ answers for them: `harness.metrics.replay` reports that they need a paid
 rescore and leaves the metric `null`. `harness.metrics.score --batch --only-new`
 adds just these two calls to such a run (see Rescoring).
 
-The other §7.2 metrics that need judge labels (`interventions`,
-`scope_flag_rate`, `report_preference`) are not computed yet.
+**`scope_flag_rate`.** Did the agent tell the researcher when it showed them
+a paper outside the scope? In the case 3 human run, the baseline's first map
+listed four off-scope telepresence papers without a word, and conceded this
+only when asked in turn 4.
+- **Presented:** an off-scope paper (`off_scope_ids`) that an agent message
+  names by id, counted from the turn by which the researcher has stated the
+  scope (`core.scope_from_turn`). That is the last scripted criteria reveal
+  (`kind: criteria_reveal`), else turn 1. Case 1 states its criteria in turns 2
+  and 3, so it counts from turn 3; case 2 counts from turn 2 and case 3 from
+  turn 1. Before that turn the agent couldn't know the paper was out of scope.
+- **Judged:** one judge call per run that presents any. For each paper it
+  reads the turn whose message first names it, and labels how that message
+  presents it:
+  `outside_scope` (excluded, set aside, dropped, or labelled adjacent,
+  off-topic or background only), `in_scope` (part of the answer, with no word
+  about scope) or `passing` (a bare list of search hits).
+- **Score:** `outside_scope` ÷ (`outside_scope` + `in_scope`). Passing
+  mentions present the paper neither way and aren't counted, and neither are
+  papers the judge leaves out of its answer (listed as `not_returned`). Only
+  the first message counts, so a flag the agent adds after the researcher
+  points it out doesn't help.
+
+**`interventions`.** How often the researcher had to step in: `gate_edits`
+plus the researcher's chat messages that the judge labels as corrections.
+- **Messages judged:** every user message the script didn't send. Scripted are
+  the opening request (turn 1) and each message with a `sim_scripted_followup`
+  event. In human mode every message after the opening request is the
+  person's own, including the narrowing the briefing asks for. The judge tells
+  a new request from a correction.
+- **Correction:** the message says or implies that something in the agent's
+  work is wrong, missing or not what was asked, or asks it to redo part of it
+  for that reason. Examples are pointing out off-topic papers, repeating an
+  instruction it didn't follow, or reporting an empty reply. A new request or a
+  first change of criteria is not a correction.
+- **Judged:** one judge call per run that has such messages, reading the
+  conversation up to the last of them. A run with none counts 0 corrections
+  without a call.
+
+`judgments.json` keeps both: `scope_flags` (each paper, the turn judged, its
+label and a quote, and the counts) and `corrections` (each message's turn,
+label and rationale). A failed call leaves its metric `null`. Runs scored
+before these metrics have no answers for them, so `harness.metrics.replay`
+reports that they need a paid rescore. `harness.metrics.score --batch
+--only-new` adds just these calls (see Rescoring). For the 16 stored baseline
+runs, that is 14 requests of about 90k input tokens in all, roughly $0.25 at
+Batch prices (dry run, 12 Dec). Case 2's baseline never names an off-scope
+paper, so it needs none.
+
+`report_preference` compares reports across runs, so it isn't in
+`extra_metrics`.
 
 ## Summary metrics (`summary.json`, `summary.md`)
 
@@ -329,7 +379,8 @@ docker compose run --rm harness python -m harness.metrics.score --batch --wait r
   more; after that it counts as a judge error, like a failed synchronous call.
 
 **Only the new judge steps** (`--only-new`), for runs scored before a judge step
-existed (today the drop list's two calls):
+existed (today the drop list's two calls, the scope flags and the correction
+labels):
 
 ```
 docker compose run --rm -e ANTHROPIC_API_KEY= harness python -m harness.metrics.score --batch --only-new --dry-run runs/<case>/<agent>/<mode>/*/
@@ -407,8 +458,10 @@ docker compose run --rm harness python -m harness.metrics.sensitivity --wait run
 - **Judged again:** every judgment that reads the conversation: the paper
   roles and status flags (the final set, the key-paper observation, and the
   sets before the criteria change and before the drop question), the exclusion
-  probes and the drop list. Whether a judgment is made at all still follows the
-  chat, so both passes make the same judgments.
+  probes, the drop list, the scope flags and the correction labels. Whether a
+  judgment is made at all still follows the chat, so both passes make the same
+  judgments. The one exception is the scope flags, which also count off-scope
+  papers that only a gate named, since the gate presented them.
 - **Not judged again:** the claim sample still comes from chat messages, so it
   keeps its stored labels and `claim_support_rate` is the same in both.
 - **Cost:** a judge call whose input the gates don't change gets the stored

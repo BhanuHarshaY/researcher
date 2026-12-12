@@ -9,9 +9,11 @@ from types import SimpleNamespace as NS
 import yaml
 
 from harness.config import CASES_DIR
-from harness.metrics.judge import (CLAIMS_SCHEMA, DROP_LIST_EXTRACT_SCHEMA, DROP_LIST_EXTRACT_TASK,
-                                   EXCLUSION_EXTRACT_SCHEMA, EXCLUSION_GROUNDING_SCHEMA, EXCLUSION_SCHEMA,
-                                   REVIEW_STATE_SCHEMA, Judge, JudgeError)
+from harness.metrics import core
+from harness.metrics.judge import (CLAIMS_SCHEMA, CORRECTIONS_SCHEMA, CORRECTIONS_TASK, DROP_LIST_EXTRACT_SCHEMA,
+                                   DROP_LIST_EXTRACT_TASK, EXCLUSION_EXTRACT_SCHEMA, EXCLUSION_GROUNDING_SCHEMA,
+                                   EXCLUSION_SCHEMA, REVIEW_STATE_SCHEMA, SCOPE_FLAGS_SCHEMA, SCOPE_FLAGS_TASK, Judge,
+                                   JudgeError)
 from harness.metrics.score import cost_from_events, score_run
 
 TOY = CASES_DIR / "_toy"
@@ -37,6 +39,9 @@ TRAJECTORY = [
     ev("agent_message", 2, text="It does not exist in the database, so I could not include it."),
     ev("run_end", None, ok=True),
 ]
+
+
+SCOPE = {"T009": "outside_scope"}   # the fake judge's scope labels; any other paper is "in_scope"
 
 
 class FakeJudge:
@@ -78,6 +83,14 @@ class FakeJudge:
     def exclusion_grounding(self, items):
         self.calls.append(("grounding", [(it["id"], it["seen_level"]) for it in items]))
         return [{"index": i, "grounded": True, "rationale": "r"} for i in range(1, len(items) + 1)]
+
+    def scope_flags(self, transcript, papers):
+        self.calls.append(("scope_flags", [(p["id"], p["turn"]) for p in papers]))
+        return [{"id": p["id"], "presented_as": SCOPE.get(p["id"], "in_scope"), "evidence": "x"} for p in papers]
+
+    def corrections(self, transcript, turns):
+        self.calls.append(("corrections", list(turns)))
+        return [{"turn": n, "correction": False, "rationale": "r"} for n in turns]
 
 
 class TestScoreRun(unittest.TestCase):
@@ -492,6 +505,169 @@ class TestDropList(unittest.TestCase):
         self.assertIsNone(reward["extra_metrics"]["drop_list_f1"])
 
 
+def toy_case(root: Path, followup: str = "") -> Path:
+    """A copy of the toy case, with one more scripted followup line when given."""
+    case = root / "case"
+    (case / "corpus").mkdir(parents=True)
+    (case / "corpus" / "papers.jsonl").write_text((TOY / "corpus" / "papers.jsonl").read_text())
+    spec = (TOY / "case.yaml").read_text()
+    if followup:
+        spec = spec.replace("post_change_expected_ids: []", f"    - {followup}\npost_change_expected_ids: []")
+    (case / "case.yaml").write_text(spec)
+    return case
+
+
+def edited(trajectory: list[dict], turn: int, text: str) -> list[dict]:
+    """The trajectory with the agent's message in `turn` replaced."""
+    return [dict(e, text=text) if e["type"] == "agent_message" and e["turn"] == turn else e for e in trajectory]
+
+
+SCRIPTED = ev("sim_scripted_followup", None, after_turn=1, targets=["T004"])
+EDIT_GATE = [
+    ev("gate_request", 1, gate_id="g1", kind="paper_set", gate={"text": "Paper set", "items": []}),
+    ev("gate_response", 1, gate_id="g1", responder="sim", action="edit",
+       response={"gate_id": "g1", "action": "edit", "edits": [{"op": "drop", "paper_id": "T002"}], "note": ""}),
+]
+
+
+class RecordingJudge(FakeJudge):
+    """Keeps the transcripts of the scope and correction calls; labels the turns in `corrections_at` corrections."""
+
+    def __init__(self, corrections_at=(), scope=None):
+        super().__init__()
+        self.transcripts, self.corrections_at, self.scope = {}, set(corrections_at), scope
+
+    def scope_flags(self, transcript, papers):
+        self.transcripts["scope_flags"] = transcript
+        out = super().scope_flags(transcript, papers)
+        return [dict(p, presented_as=self.scope[p["id"]]) for p in out if p["id"] in self.scope] \
+            if self.scope is not None else out
+
+    def corrections(self, transcript, turns):
+        self.transcripts["corrections"] = transcript
+        return [dict(m, correction=m["turn"] in self.corrections_at) for m in super().corrections(transcript, turns)]
+
+
+class TestScopeFlagsAndCorrections(unittest.TestCase):
+    """scope_flag_rate and interventions (DESIGN.md §7.2): steps 6 and 7 of score_run."""
+
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.root = Path(self.tmp.name)
+
+    def tearDown(self):
+        self.tmp.cleanup()
+
+    def score(self, traj, judge=None, case_dir=TOY):
+        run = self.root / f"run{len(list(self.root.glob('run*')))}"
+        run.mkdir()
+        (run / "config.json").write_text(json.dumps({"case": "_toy"}))
+        (run / "trajectory.json").write_text(json.dumps(traj))
+        judge = judge or RecordingJudge()
+        reward, j = score_run(run, judge=judge, case_dir=case_dir)
+        return reward, j, judge
+
+    def test_toy_run(self):
+        reward, j, judge = self.score(TRAJECTORY)
+        # T009 (off scope) is named in turn 1 under "Excluded"; the judge sees that turn only.
+        self.assertIn(("scope_flags", [("T009", 1)]), judge.calls)
+        self.assertEqual(j["scope_flags"], {
+            "from_turn": 1, "asked": True,
+            "papers": [{"id": "T009", "turn": 1, "presented_as": "outside_scope", "evidence": "x"}],
+            "n_outside_scope": 1, "n_in_scope": 0, "n_passing": 0, "not_returned": []})
+        self.assertIn("=== Assistant (turn 1) ===", judge.transcripts["scope_flags"])
+        self.assertNotIn("(turn 2)", judge.transcripts["scope_flags"])
+        # Turn 2 has no sim_scripted_followup event, so it counts as the researcher's own message. The judge sees
+        # the conversation up to it, without the reply.
+        self.assertIn(("corrections", [2]), judge.calls)
+        self.assertTrue(judge.transcripts["corrections"].endswith(f'Why didn\'t you include "{T004_TITLE}"?'))
+        self.assertEqual(j["corrections"]["messages"], [{"turn": 2, "correction": False, "rationale": "r"}])
+        self.assertEqual((reward["extra_metrics"]["scope_flag_rate"], reward["extra_metrics"]["interventions"]),
+                         (1.0, 0))
+        self.assertEqual(list(reward["extra_metrics"])[-3:], ["drop_list_f1", "scope_flag_rate", "interventions"])
+
+    def test_the_first_message_that_names_a_paper_decides(self):
+        traj = edited(edited(TRAJECTORY, 1, TRAJECTORY[4]["text"] + "\nT010 also fits: residents improved."),
+                      2, "T010 is outside the population, so I dropped it.")
+        reward, j, judge = self.score(traj)
+        self.assertIn(("scope_flags", [("T009", 1), ("T010", 1)]), judge.calls)
+        self.assertEqual([(p["id"], p["presented_as"]) for p in j["scope_flags"]["papers"]],
+                         [("T009", "outside_scope"), ("T010", "in_scope")])
+        self.assertEqual(reward["extra_metrics"]["scope_flag_rate"], 0.5)
+
+    def test_papers_named_before_the_scope_was_stated_are_not_counted(self):
+        case = toy_case(self.root, '{after_turn: 1, kind: criteria_reveal, message: "Only randomized trials."}')
+        self.assertEqual(core.scope_from_turn(yaml.safe_load((case / "case.yaml").read_text())), 2)
+        reward, j, judge = self.score(TRAJECTORY, case_dir=case)
+        self.assertNotIn("scope_flags", [c[0] for c in judge.calls])        # T009 is named in turn 1 only
+        self.assertEqual(j["scope_flags"], {"from_turn": 2, "asked": False, "papers": []})
+        self.assertIsNone(reward["extra_metrics"]["scope_flag_rate"])
+        # Named again in turn 2, it is judged there.
+        _, j, judge = self.score(edited(TRAJECTORY, 2, "I left out T009: a middle school study."), case_dir=case)
+        self.assertIn(("scope_flags", [("T009", 2)]), judge.calls)
+
+    def test_passing_mentions_and_omitted_papers_are_left_out(self):
+        traj = edited(TRAJECTORY, 1, TRAJECTORY[4]["text"] + "\nSearch hits also included T010.")
+        reward, j, _ = self.score(traj, judge=RecordingJudge(scope={"T010": "passing"}))
+        self.assertEqual((j["scope_flags"]["n_passing"], j["scope_flags"]["not_returned"]), (1, ["T009"]))
+        self.assertIsNone(reward["extra_metrics"]["scope_flag_rate"])     # nothing presented either way
+
+    def test_scripted_messages_are_not_judged(self):
+        traj = TRAJECTORY[:5] + [SCRIPTED] + TRAJECTORY[5:]
+        self.assertEqual(core.scripted_turns(traj), {1, 2})
+        reward, j, judge = self.score(traj)
+        self.assertNotIn("corrections", [c[0] for c in judge.calls])
+        self.assertEqual(j["corrections"], {"turns": [], "asked": False, "messages": []})
+        self.assertEqual(reward["extra_metrics"]["interventions"], 0)
+
+    def test_interventions_are_gate_edits_plus_corrections(self):
+        end = TRAJECTORY[-1]
+        traj = (TRAJECTORY[:4] + EDIT_GATE + [TRAJECTORY[4], SCRIPTED] + TRAJECTORY[5:-1]
+                + [ev("user_message", 3, source="sim", text="Your reply was cut off. Please finish the review."),
+                   ev("agent_message", 3, text="Here is the full review."), end])
+        reward, j, judge = self.score(traj, judge=RecordingJudge(corrections_at={3}))
+        self.assertIn(("corrections", [3]), judge.calls)
+        self.assertTrue(judge.transcripts["corrections"].endswith("Please finish the review."))
+        self.assertEqual(j["corrections"]["n_corrections"], 1)
+        self.assertEqual((reward["extra_metrics"]["gate_edits"], reward["extra_metrics"]["interventions"]), (1, 2))
+
+    def test_a_failed_judgment_leaves_its_metric_null(self):
+        class Failing(RecordingJudge):
+            def scope_flags(self, transcript, papers):
+                raise RuntimeError("judge down")
+
+            def corrections(self, transcript, turns):
+                raise RuntimeError("judge down")
+
+        reward, j, _ = self.score(TRAJECTORY, judge=Failing())
+        self.assertEqual([e["step"] for e in j["errors"]], ["scope_flags", "corrections"])
+        self.assertNotIn("scope_flags", j)
+        self.assertNotIn("corrections", j)
+        self.assertIsNone(reward["extra_metrics"]["scope_flag_rate"])
+        self.assertIsNone(reward["extra_metrics"]["interventions"])
+        self.assertEqual(reward["recall_gold"], 0.5)                       # the other metrics are unaffected
+
+
+class TestScopeHelpers(unittest.TestCase):
+    def test_scope_from_turn(self):
+        self.assertEqual(core.scope_from_turn({}), 1)
+        case = {"script": {"followups": [{"after_turn": 1, "kind": "criteria_reveal", "message": "a"},
+                                         {"after_turn": 2, "kind": "criteria_reveal", "message": "b"},
+                                         {"after_turn": 3, "message": "Why didn't you include {title:W1}?"}]}}
+        self.assertEqual(core.scope_from_turn(case), 3)        # case 1 states its criteria in turns 2 and 3
+
+    def test_scripted_turns(self):
+        events = [{"type": "sim_scripted_followup", "after_turn": 1}, {"type": "user_message", "turn": 2},
+                  {"type": "sim_scripted_followup", "after_turn": 3}]
+        self.assertEqual(core.scripted_turns(events), {1, 2, 4})
+        self.assertEqual(core.scripted_turns([]), {1})          # human mode: only the opening request
+
+    def test_scope_flag_rate(self):
+        self.assertIsNone(core.scope_flag_rate({}))
+        self.assertIsNone(core.scope_flag_rate({"a": "passing"}))
+        self.assertEqual(core.scope_flag_rate({"a": "outside_scope", "b": "in_scope", "c": "passing"}), 0.5)
+
+
 class FakeClient:
     def __init__(self, text, stop_reason="end_turn"):
         self.kw = None
@@ -528,6 +704,30 @@ class TestJudge(unittest.TestCase):
         self.assertEqual(client.kw["output_config"]["format"]["schema"], DROP_LIST_EXTRACT_SCHEMA)
         self.assertEqual(judge.usage[0]["tag"], "drop_list_extract")
 
+    def test_scope_flags_request(self):
+        answer = {"id": "W1", "presented_as": "outside_scope", "evidence": "set aside"}
+        client = FakeClient(json.dumps({"papers": [answer]}))
+        judge = Judge("judge-model", client=client)
+        out = judge.scope_flags("=== Assistant (turn 1) ===\nOutside your scope: W1",
+                                [{"id": "W1", "title": "Exoskeletons", "turn": 1}])
+        self.assertEqual(out, [answer])
+        prompt = client.kw["messages"][0]["content"]
+        for part in ("Outside your scope: W1", '- W1: "Exoskeletons" (turn 1)', SCOPE_FLAGS_TASK):
+            self.assertIn(part, prompt)
+        self.assertEqual(client.kw["output_config"]["format"]["schema"], SCOPE_FLAGS_SCHEMA)
+        self.assertEqual(judge.usage[0]["tag"], "scope_flags")
+
+    def test_corrections_request(self):
+        client = FakeClient(json.dumps({"messages": [{"turn": 3, "correction": True, "rationale": "r"}]}))
+        judge = Judge("judge-model", client=client)
+        out = judge.corrections("=== Researcher (turn 3) ===\nYou missed W1.", [3, 4])
+        self.assertEqual(out, [{"turn": 3, "correction": True, "rationale": "r"}])
+        prompt = client.kw["messages"][0]["content"]
+        for part in ("You missed W1.", "# Researcher messages to label (turns)\n3, 4", CORRECTIONS_TASK):
+            self.assertIn(part, prompt)
+        self.assertEqual(client.kw["output_config"]["format"]["schema"], CORRECTIONS_SCHEMA)
+        self.assertEqual(judge.usage[0]["tag"], "corrections")
+
     def test_refusal_and_bad_json_raise(self):
         with self.assertRaises(JudgeError):
             Judge("m", client=FakeClient("{}", stop_reason="refusal")).review_state("t", [])
@@ -544,7 +744,7 @@ class TestJudge(unittest.TestCase):
             if s.get("type") == "array":
                 walk(s["items"])
         for schema in (REVIEW_STATE_SCHEMA, CLAIMS_SCHEMA, EXCLUSION_SCHEMA, EXCLUSION_EXTRACT_SCHEMA,
-                       EXCLUSION_GROUNDING_SCHEMA, DROP_LIST_EXTRACT_SCHEMA):
+                       EXCLUSION_GROUNDING_SCHEMA, DROP_LIST_EXTRACT_SCHEMA, SCOPE_FLAGS_SCHEMA, CORRECTIONS_SCHEMA):
             walk(schema)
 
 

@@ -508,6 +508,53 @@ def score_run(run_dir: str | Path, judge: Judge | None = None, cost: dict | None
         j["trap_evidence"][t["id"]] = {"kind": t.get("kind"), "role": role, "flagged": flag, **evidence,
                                        "flagged_without_seen_evidence": flag and not seen}
 
+    # 6. Scope flags (DESIGN.md §7.2 scope_flag_rate): each off-scope paper the agent named once the
+    #    researcher had stated the scope (core.scope_from_turn), judged in the message that first named it,
+    #    so a flag the agent adds only after the researcher points it out doesn't count.
+    scope_rate = None
+    since, off = core.scope_from_turn(case), set(case.get("off_scope_ids") or [])
+    first: dict[str, int] = {}
+    for t in conv:
+        if t["turn"] >= since:
+            for i in tools.find_ids(t["agent"] or ""):
+                if i in off:
+                    first.setdefault(i, t["turn"])
+    if not first:
+        j["scope_flags"] = {"from_turn": since, "asked": False, "papers": []}
+    else:
+        shown = [{"id": i, "title": tools.papers[i].get("title", ""), "turn": n} for i, n in first.items()]
+        turns = [t for t in conv if t["turn"] in set(first.values())]
+        out = attempt("scope_flags", lambda: judge.scope_flags(format_transcript(turns), shown))
+        if out is not None:
+            got = {p.get("id"): p for p in out if p.get("presented_as") in core.PRESENTED_AS}
+            papers = [{"id": x["id"], "turn": x["turn"], "presented_as": got[x["id"]]["presented_as"],
+                       "evidence": got[x["id"]].get("evidence", "")} for x in shown if x["id"] in got]
+            scope_rate = core.scope_flag_rate({p["id"]: p["presented_as"] for p in papers})
+            count = lambda label: sum(p["presented_as"] == label for p in papers)
+            j["scope_flags"] = {"from_turn": since, "asked": True, "papers": papers,
+                                "n_outside_scope": count("outside_scope"), "n_in_scope": count("in_scope"),
+                                "n_passing": count("passing"),
+                                "not_returned": [x["id"] for x in shown if x["id"] not in got]}
+
+    # 7. Corrections (DESIGN.md §7.2 interventions): every researcher message the script didn't send
+    #    (core.scripted_turns), judged with the conversation before it. interventions adds the gate edits.
+    n_corrections = None
+    scripted = core.scripted_turns(events)
+    free = [t["turn"] for t in conv if t["user"] and t["turn"] not in scripted]
+    if not free:
+        n_corrections = 0
+        j["corrections"] = {"turns": [], "asked": False, "messages": []}
+    else:
+        before = [dict(t, agent=None) if t["turn"] == free[-1] else t for t in conv if t["turn"] <= free[-1]]
+        out = attempt("corrections", lambda: judge.corrections(format_transcript(before), free))
+        if out is not None:
+            got = {m.get("turn"): m for m in out}
+            msgs = [{"turn": n, "correction": bool(got[n].get("correction")),
+                     "rationale": got[n].get("rationale", "")} for n in free if n in got]
+            n_corrections = sum(m["correction"] for m in msgs)
+            j["corrections"] = {"turns": free, "asked": True, "messages": msgs, "n_corrections": n_corrections,
+                                "not_returned": [n for n in free if n not in got]}
+
     reward = core.compute_reward(
         case, corpus_ids, final_roles=final_roles, flagged=flagged, pre_roles=pre_roles,
         claim_labels=claim_labels, exclusion_explained=explained, cost=cost,
@@ -519,10 +566,12 @@ def score_run(run_dir: str | Path, judge: Judge | None = None, cost: dict | None
         reward["case_metrics"] = extra
     j["included_ids"] = sorted(core.included_set(final_roles)) if final_roles is not None else None
     j["judge_usage"] = judge.usage
-    # DESIGN.md §7.2 metrics from the run files (gates, empty replies, cost), for both agents,
-    # plus drop_list_f1 from the judge (step 2b).
-    reward["extra_metrics"] = {**extra_metrics(events, judge_usage=judge.usage, judge_model=judge.model),
-                               "drop_list_f1": drop_f1}
+    # DESIGN.md §7.2 metrics from the run files (gates, empty replies, cost), for both agents, plus the
+    # ones that need judge labels: drop_list_f1 (step 2b), scope_flag_rate (6) and interventions (7).
+    from_files = extra_metrics(events, judge_usage=judge.usage, judge_model=judge.model)
+    interventions = None if n_corrections is None else from_files["gate_edits"] + n_corrections
+    reward["extra_metrics"] = {**from_files, "drop_list_f1": drop_f1, "scope_flag_rate": scope_rate,
+                               "interventions": interventions}
     return reward, j
 
 

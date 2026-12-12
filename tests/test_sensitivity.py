@@ -11,7 +11,8 @@ from anthropic.types import Message
 
 from harness.metrics import core, sensitivity
 from harness.metrics.batch import BatchStore
-from harness.metrics.judge import CLAIMS_SCHEMA, EXCLUSION_SCHEMA, REVIEW_STATE_SCHEMA, Judge
+from harness.metrics.judge import (CLAIMS_SCHEMA, CORRECTIONS_SCHEMA, EXCLUSION_SCHEMA, REVIEW_STATE_SCHEMA,
+                                   SCOPE_FLAGS_SCHEMA, Judge)
 from harness.metrics.score import score_run, write_scores
 from tests.test_batch_scoring import MODEL, FakeBatches, answer
 from tests.test_score import T004_TITLE, TRAJECTORY, ev
@@ -141,11 +142,13 @@ class TestSensitivityBatch(unittest.TestCase):
         stored = {n: (d / n).read_text() for n in ("reward.json", "judgments.json")}
         api = Batches()
         self.assertEqual(self.check([d], api), 0)
-        # One round: the final paper set (its transcript has the card) and the why-probe (its facts now say the
-        # assistant mentioned T004 before the question). The claims and their re-judge reuse the stored labels.
+        # One round: the final paper set (its transcript has the card), the why-probe (its facts now say the
+        # assistant mentioned T004 before the question), and the scope flags and correction labels, which read
+        # turn 1. The claims and their re-judge reuse the stored labels.
         schemas = sorted(json.dumps(r["params"]["output_config"]["format"]["schema"]) for b in api.sent for r in b)
         self.assertEqual(len(api.sent), 1)
-        self.assertEqual(schemas, sorted([json.dumps(REVIEW_STATE_SCHEMA), json.dumps(EXCLUSION_SCHEMA)]))
+        self.assertEqual(schemas, sorted(json.dumps(x) for x in (REVIEW_STATE_SCHEMA, EXCLUSION_SCHEMA,
+                                                                  SCOPE_FLAGS_SCHEMA, CORRECTIONS_SCHEMA)))
         s = json.loads((d / sensitivity.FILE).read_text())
         self.assertEqual(s["gates"], [{"turn": 1, "gate_id": GATE_ID, "kind": "paper_set", "answer": "approve"}])
         self.assertEqual((s["chat_only"]["recall_gold"], s["chat_plus_gates"]["recall_gold"]), (0.5, 0.75))
@@ -153,9 +156,9 @@ class TestSensitivityBatch(unittest.TestCase):
         self.assertIn("recall_gold", s["changed"])
         self.assertIn("bd_missed_key_paper", s["changed"])
         self.assertNotIn("claim_support_rate", s["changed"])
-        self.assertEqual(s["new_judge_calls"], 2)
+        self.assertEqual(s["new_judge_calls"], 4)
         self.assertGreaterEqual(s["reused_chat_only_answers"], 2)      # the claims call and its re-judge
-        self.assertAlmostEqual(s["cost_usd"], 0.3)                    # 2 x (100k in + 10k out) at half price
+        self.assertAlmostEqual(s["cost_usd"], 0.6)                    # 4 x (100k in + 10k out) at half price
         self.assertTrue(all(u["batch"] for u in s["judge_usage"]))
         self.assertIn("T004", s["included_ids"])
         self.assertNotIn("claims", s["judgments"])
@@ -194,7 +197,7 @@ class TestSensitivityBatch(unittest.TestCase):
         self.assertEqual(api.sent, [])
         self.assertFalse((d / sensitivity.FILE).exists())
         self.assertTrue(any("review_state x1" in line and "exclusion x1" in line for line in self.log))
-        self.assertIn("2 request(s) would go in the next batch", self.log[-1])
+        self.assertIn("4 request(s) would go in the next batch", self.log[-1])
 
     def test_cli(self):
         with mock.patch.object(sensitivity, "sensitivity_batch", return_value=2) as run:
