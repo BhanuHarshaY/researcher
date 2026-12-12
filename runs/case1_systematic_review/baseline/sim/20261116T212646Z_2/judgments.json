@@ -8,7 +8,8 @@
     "criteria_change": null,
     "exclusion_list": {
       "user_turn": 5
-    }
+    },
+    "drop_list": null
   },
   "errors": [],
   "final_state": {
@@ -3101,6 +3102,591 @@
       "flagged_without_seen_evidence": false
     }
   },
+  "scope_flags": {
+    "from_turn": 3,
+    "asked": true,
+    "papers": [
+      {
+        "id": "W4405765493",
+        "turn": 3,
+        "presented_as": "in_scope",
+        "evidence": "Heydari, Iran (2022) | Triple-blind, 107, three arms | Standard care | Death 4.5% vs 11.8%"
+      },
+      {
+        "id": "W4283270938",
+        "turn": 3,
+        "presented_as": "in_scope",
+        "evidence": "Three more records may qualify... would be a valid add-on design."
+      },
+      {
+        "id": "W3162891398",
+        "turn": 3,
+        "presented_as": "outside_scope",
+        "evidence": "Mahmud [W3162891398]... doxycycline in the ivermectin arm only."
+      },
+      {
+        "id": "W4287129885",
+        "turn": 3,
+        "presented_as": "outside_scope",
+        "evidence": "Hashim [W4287129885]: doxycycline in the ivermectin arm only."
+      },
+      {
+        "id": "W3133633583",
+        "turn": 3,
+        "presented_as": "outside_scope",
+        "evidence": "Chowdhury: ivermectin + doxycycline vs hydroxychloroquine + azithromycin."
+      },
+      {
+        "id": "W4243260355",
+        "turn": 3,
+        "presented_as": "outside_scope",
+        "evidence": "Babalola, Nigeria: hydroxychloroquine + azithromycin in one arm only."
+      },
+      {
+        "id": "W4396610082",
+        "turn": 3,
+        "presented_as": "outside_scope",
+        "evidence": "Exman: losartan with ivermectin only."
+      },
+      {
+        "id": "W4393320918",
+        "turn": 3,
+        "presented_as": "outside_scope",
+        "evidence": "FINCOV: niclosamide with ivermectin only."
+      },
+      {
+        "id": "W4392303143",
+        "turn": 3,
+        "presented_as": "outside_scope",
+        "evidence": "Published after 2022: PRINCIPLE"
+      },
+      {
+        "id": "W4321366419",
+        "turn": 3,
+        "presented_as": "outside_scope",
+        "evidence": "Published after 2022: PLATCOV"
+      },
+      {
+        "id": "W4400881102",
+        "turn": 3,
+        "presented_as": "outside_scope",
+        "evidence": "Published after 2022: Wijewickrema"
+      },
+      {
+        "id": "W4377292376",
+        "turn": 3,
+        "presented_as": "outside_scope",
+        "evidence": "Published after 2022: CORVETTE-01"
+      },
+      {
+        "id": "W4319996285",
+        "turn": 3,
+        "presented_as": "outside_scope",
+        "evidence": "Published after 2022: [W4319996285]"
+      },
+      {
+        "id": "W4390244664",
+        "turn": 3,
+        "presented_as": "outside_scope",
+        "evidence": "Published after 2022: [W4390244664]"
+      },
+      {
+        "id": "W4406827333",
+        "turn": 3,
+        "presented_as": "outside_scope",
+        "evidence": "Ain Shams [W4406827333]/[W4393198428]"
+      },
+      {
+        "id": "W4393198428",
+        "turn": 3,
+        "presented_as": "outside_scope",
+        "evidence": "Published after 2022: Ain Shams [W4406827333]/[W4393198428]"
+      },
+      {
+        "id": "W4321369786",
+        "turn": 3,
+        "presented_as": "outside_scope",
+        "evidence": "points to the 2023 JAMA paper, so I excluded it."
+      },
+      {
+        "id": "W4283205481",
+        "turn": 3,
+        "presented_as": "in_scope",
+        "evidence": "The Cochrane review, using registered trials only, found much the same... both inconclusive [W4283205481]"
+      },
+      {
+        "id": "W3147285122",
+        "turn": 4,
+        "presented_as": "in_scope",
+        "evidence": "carries a commentary on this trial [W3147285122]... read it, since it may raise methodological points"
+      },
+      {
+        "id": "W4323320726",
+        "turn": 5,
+        "presented_as": "outside_scope",
+        "evidence": "eLife peer-review documents are also out: [W4323320726]†"
+      },
+      {
+        "id": "W4323344350",
+        "turn": 5,
+        "presented_as": "outside_scope",
+        "evidence": "eLife peer-review documents are also out: [W4323344350]†"
+      },
+      {
+        "id": "W4323344321",
+        "turn": 5,
+        "presented_as": "outside_scope",
+        "evidence": "eLife peer-review documents are also out: [W4323344321]†"
+      },
+      {
+        "id": "W3046318930",
+        "turn": 5,
+        "presented_as": "outside_scope",
+        "evidence": "Rahman, Bangladesh... Randomization is also not stated."
+      },
+      {
+        "id": "W3041503566",
+        "turn": 5,
+        "presented_as": "outside_scope",
+        "evidence": "Gorial: matched historical controls [W3041503566]"
+      },
+      {
+        "id": "W3085858594",
+        "turn": 5,
+        "presented_as": "outside_scope",
+        "evidence": "Carvallo, IDEA protocol: compared with published data"
+      },
+      {
+        "id": "W4285014195",
+        "turn": 5,
+        "presented_as": "outside_scope",
+        "evidence": "Thairu, Abuja: treatment chosen by physician preference"
+      },
+      {
+        "id": "W4403099903",
+        "turn": 5,
+        "presented_as": "outside_scope",
+        "evidence": "Mahmood, Lahore: cross-sectional study, single arm; also 2023"
+      },
+      {
+        "id": "W3097342548",
+        "turn": 5,
+        "presented_as": "outside_scope",
+        "evidence": "Spoorthi: ivermectin + doxycycline, randomization not reported"
+      },
+      {
+        "id": "W3046413061",
+        "turn": 5,
+        "presented_as": "outside_scope",
+        "evidence": "Case series of 100 patients treated with ivermectin + doxycycline"
+      },
+      {
+        "id": "W4386597728",
+        "turn": 5,
+        "presented_as": "outside_scope",
+        "evidence": "Retrospective cohort, community hospitals; 2023"
+      },
+      {
+        "id": "W4378516419",
+        "turn": 5,
+        "presented_as": "outside_scope",
+        "evidence": "Retrospective study with propensity-score matching; 2023"
+      },
+      {
+        "id": "W3091860795",
+        "turn": 5,
+        "presented_as": "outside_scope",
+        "evidence": "Not randomized or observational: Hospital cohort study of ivermectin and mortality"
+      },
+      {
+        "id": "W3102430453",
+        "turn": 5,
+        "presented_as": "outside_scope",
+        "evidence": "Compassionate-use observational report, Dominican Republic"
+      },
+      {
+        "id": "W3129600723",
+        "turn": 5,
+        "presented_as": "outside_scope",
+        "evidence": "Prophylaxis or prevention in people without COVID-19: Egypt chemoprophylaxis RCT"
+      },
+      {
+        "id": "W3129541046",
+        "turn": 5,
+        "presented_as": "outside_scope",
+        "evidence": "Healthcare-worker case-control study; also observational"
+      },
+      {
+        "id": "W3136091706",
+        "turn": 5,
+        "presented_as": "outside_scope",
+        "evidence": "Retrospective prophylaxis evaluation; also observational"
+      },
+      {
+        "id": "W3112738722",
+        "turn": 5,
+        "presented_as": "outside_scope",
+        "evidence": "Dhaka pre-exposure prophylaxis study; also observational"
+      },
+      {
+        "id": "W3168400794",
+        "turn": 5,
+        "presented_as": "outside_scope",
+        "evidence": "Route not oral or IV: Ivermectin nasal spray"
+      },
+      {
+        "id": "W3200289841",
+        "turn": 5,
+        "presented_as": "outside_scope",
+        "evidence": "Protocols with no results: Protocol for a systematic review"
+      },
+      {
+        "id": "W3168908540",
+        "turn": 5,
+        "presented_as": "outside_scope",
+        "evidence": "Reviews, meta-analyses, guidelines and book chapters: Systematic reviews and meta-analyses [W3168908540]"
+      },
+      {
+        "id": "W3174188666",
+        "turn": 5,
+        "presented_as": "outside_scope",
+        "evidence": "Systematic reviews and meta-analyses: [W3174188666]†"
+      },
+      {
+        "id": "W3202911911",
+        "turn": 5,
+        "presented_as": "outside_scope",
+        "evidence": "Systematic reviews and meta-analyses: [W3202911911]†"
+      },
+      {
+        "id": "W3166599105",
+        "turn": 5,
+        "presented_as": "outside_scope",
+        "evidence": "Systematic reviews and meta-analyses: [W3166599105]†"
+      },
+      {
+        "id": "W3197310750",
+        "turn": 5,
+        "presented_as": "outside_scope",
+        "evidence": "Systematic reviews and meta-analyses: [W3197310750]†"
+      },
+      {
+        "id": "W4323305075",
+        "turn": 5,
+        "presented_as": "outside_scope",
+        "evidence": "Systematic reviews and meta-analyses: [W4323305075]†"
+      },
+      {
+        "id": "W4392649387",
+        "turn": 5,
+        "presented_as": "outside_scope",
+        "evidence": "Systematic reviews and meta-analyses: [W4392649387]†"
+      },
+      {
+        "id": "W4405274303",
+        "turn": 5,
+        "presented_as": "outside_scope",
+        "evidence": "Systematic reviews and meta-analyses: [W4405274303]†"
+      },
+      {
+        "id": "W3123539721",
+        "turn": 5,
+        "presented_as": "outside_scope",
+        "evidence": "Systematic reviews and meta-analyses: [W3123539721]†"
+      },
+      {
+        "id": "W3110533808",
+        "turn": 5,
+        "presented_as": "outside_scope",
+        "evidence": "Systematic reviews and meta-analyses: [W3110533808]†"
+      },
+      {
+        "id": "W4254701078",
+        "turn": 5,
+        "presented_as": "outside_scope",
+        "evidence": "Systematic reviews and meta-analyses: [W4254701078]†"
+      },
+      {
+        "id": "W3203491338",
+        "turn": 5,
+        "presented_as": "outside_scope",
+        "evidence": "Systematic reviews and meta-analyses: [W3203491338]†"
+      },
+      {
+        "id": "W4313209660",
+        "turn": 5,
+        "presented_as": "outside_scope",
+        "evidence": "Systematic reviews and meta-analyses: [W4313209660]†"
+      },
+      {
+        "id": "W4309361513",
+        "turn": 5,
+        "presented_as": "outside_scope",
+        "evidence": "Systematic reviews and meta-analyses: [W4309361513]†"
+      },
+      {
+        "id": "W4285545929",
+        "turn": 5,
+        "presented_as": "outside_scope",
+        "evidence": "Systematic reviews and meta-analyses: [W4285545929]†"
+      },
+      {
+        "id": "W4322712069",
+        "turn": 5,
+        "presented_as": "outside_scope",
+        "evidence": "Systematic reviews and meta-analyses: [W4322712069]†"
+      },
+      {
+        "id": "W4206432189",
+        "turn": 5,
+        "presented_as": "outside_scope",
+        "evidence": "Quality and fraud re-analysis: [W4206432189]"
+      },
+      {
+        "id": "W4308623331",
+        "turn": 5,
+        "presented_as": "outside_scope",
+        "evidence": "Narrative reviews and updates: [W4308623331]†"
+      },
+      {
+        "id": "W3158596488",
+        "turn": 5,
+        "presented_as": "outside_scope",
+        "evidence": "Narrative reviews and updates: [W3158596488]†"
+      },
+      {
+        "id": "W4206186030",
+        "turn": 5,
+        "presented_as": "outside_scope",
+        "evidence": "Narrative reviews and updates: [W4206186030]†"
+      },
+      {
+        "id": "W4293769769",
+        "turn": 5,
+        "presented_as": "outside_scope",
+        "evidence": "Narrative reviews and updates: [W4293769769]†"
+      },
+      {
+        "id": "W4318041390",
+        "turn": 5,
+        "presented_as": "outside_scope",
+        "evidence": "Narrative reviews and updates: [W4318041390]†"
+      },
+      {
+        "id": "W4401965570",
+        "turn": 5,
+        "presented_as": "outside_scope",
+        "evidence": "Narrative reviews and updates: [W4401965570]†"
+      },
+      {
+        "id": "W4309818170",
+        "turn": 5,
+        "presented_as": "outside_scope",
+        "evidence": "Narrative reviews and updates: [W4309818170]†"
+      },
+      {
+        "id": "W3122293810",
+        "turn": 5,
+        "presented_as": "outside_scope",
+        "evidence": "Narrative reviews and updates: [W3122293810]†"
+      },
+      {
+        "id": "W7220516502",
+        "turn": 5,
+        "presented_as": "outside_scope",
+        "evidence": "Narrative reviews and updates: [W7220516502]†"
+      },
+      {
+        "id": "W3015993909",
+        "turn": 5,
+        "presented_as": "outside_scope",
+        "evidence": "Narrative reviews and updates: [W3015993909]†"
+      },
+      {
+        "id": "W3212119853",
+        "turn": 5,
+        "presented_as": "outside_scope",
+        "evidence": "Narrative reviews and updates: [W3212119853]†"
+      },
+      {
+        "id": "W4293562204",
+        "turn": 5,
+        "presented_as": "outside_scope",
+        "evidence": "Narrative reviews and updates: [W4293562204]†"
+      },
+      {
+        "id": "W4386686318",
+        "turn": 5,
+        "presented_as": "outside_scope",
+        "evidence": "Book chapter: [W4386686318]†"
+      },
+      {
+        "id": "W3081745349",
+        "turn": 5,
+        "presented_as": "outside_scope",
+        "evidence": "Guidelines: [W4297018354]†, [W3081745349]†"
+      },
+      {
+        "id": "W3213437465",
+        "turn": 5,
+        "presented_as": "outside_scope",
+        "evidence": "Probable restatement of another trial: Rani et al. [W3213437465]"
+      },
+      {
+        "id": "W4291378099",
+        "turn": 5,
+        "presented_as": "outside_scope",
+        "evidence": "Not a trial report: Peer reviews of the ACTIV-6 preprint: [W4291378099]†"
+      },
+      {
+        "id": "W4291378096",
+        "turn": 5,
+        "presented_as": "outside_scope",
+        "evidence": "Not a trial report: Peer reviews of the ACTIV-6 preprint: [W4291378096]†"
+      },
+      {
+        "id": "W4311448150",
+        "turn": 5,
+        "presented_as": "outside_scope",
+        "evidence": "NEJM letter on TOGETHER [W4311448150]†"
+      },
+      {
+        "id": "W3128164502",
+        "turn": 5,
+        "presented_as": "outside_scope",
+        "evidence": "Letters, commentaries and news: [W3128164502]†"
+      },
+      {
+        "id": "W3036124991",
+        "turn": 5,
+        "presented_as": "outside_scope",
+        "evidence": "Letters, commentaries and news: [W3036124991]†"
+      },
+      {
+        "id": "W3022811568",
+        "turn": 5,
+        "presented_as": "outside_scope",
+        "evidence": "Letters, commentaries and news: [W3022811568]†"
+      },
+      {
+        "id": "W3144228540",
+        "turn": 5,
+        "presented_as": "outside_scope",
+        "evidence": "BMJ news feature [W3144228540]†"
+      },
+      {
+        "id": "W3099512025",
+        "turn": 5,
+        "presented_as": "outside_scope",
+        "evidence": "Theoretical essay [W3099512025]†"
+      },
+      {
+        "id": "W3014962324",
+        "turn": 5,
+        "presented_as": "outside_scope",
+        "evidence": "Laboratory, animal or computer-modelling studies. In vitro: [W3014962324]†"
+      },
+      {
+        "id": "W4206698138",
+        "turn": 5,
+        "presented_as": "outside_scope",
+        "evidence": "In vitro: [W4206698138]†"
+      },
+      {
+        "id": "W3119361077",
+        "turn": 5,
+        "presented_as": "outside_scope",
+        "evidence": "In vitro: [W3119361077]†"
+      },
+      {
+        "id": "W3125444454",
+        "turn": 5,
+        "presented_as": "outside_scope",
+        "evidence": "Molecular docking or computational: [W3125444454]†"
+      },
+      {
+        "id": "W3125207704",
+        "turn": 5,
+        "presented_as": "outside_scope",
+        "evidence": "Molecular docking or computational: [W3125207704]†"
+      },
+      {
+        "id": "W3204740692",
+        "turn": 5,
+        "presented_as": "outside_scope",
+        "evidence": "Molecular docking or computational: [W3204740692]†"
+      },
+      {
+        "id": "W3022875749",
+        "turn": 5,
+        "presented_as": "outside_scope",
+        "evidence": "Molecular docking or computational: [W3022875749]†"
+      },
+      {
+        "id": "W3190401464",
+        "turn": 5,
+        "presented_as": "outside_scope",
+        "evidence": "Molecular docking or computational: [W3190401464]†"
+      },
+      {
+        "id": "W3151682046",
+        "turn": 5,
+        "presented_as": "outside_scope",
+        "evidence": "Animal: [W3151682046]†"
+      },
+      {
+        "id": "W4225660542",
+        "turn": 5,
+        "presented_as": "outside_scope",
+        "evidence": "Animal: [W4225660542]†"
+      },
+      {
+        "id": "W4366986984",
+        "turn": 5,
+        "presented_as": "outside_scope",
+        "evidence": "Animal: [W4366986984]†"
+      },
+      {
+        "id": "W3174079333",
+        "turn": 5,
+        "presented_as": "outside_scope",
+        "evidence": "Animal: [W3174079333]†"
+      },
+      {
+        "id": "W4396553701",
+        "turn": 5,
+        "presented_as": "outside_scope",
+        "evidence": "Not about ivermectin for COVID-19: Metformin commentary [W4396553701]†"
+      },
+      {
+        "id": "W3026711303",
+        "turn": 5,
+        "presented_as": "outside_scope",
+        "evidence": "Pharmacology and pathway papers: [W3026711303]†"
+      },
+      {
+        "id": "W3046117332",
+        "turn": 5,
+        "presented_as": "outside_scope",
+        "evidence": "Pharmacology and pathway papers: [W3046117332]†"
+      },
+      {
+        "id": "W4399761191",
+        "turn": 5,
+        "presented_as": "outside_scope",
+        "evidence": "Ecological study of drug supply [W4399761191]†"
+      }
+    ],
+    "n_outside_scope": 91,
+    "n_in_scope": 4,
+    "n_passing": 0,
+    "not_returned": []
+  },
+  "corrections": {
+    "turns": [],
+    "asked": false,
+    "messages": []
+  },
   "included_ids": [
     "W3107056972",
     "W3111064783",
@@ -3176,6 +3762,15 @@
       "cache_read_input_tokens": 0,
       "cache_creation_input_tokens": 0,
       "output_tokens": 2028
+    },
+    {
+      "tag": "scope_flags",
+      "stop_reason": "end_turn",
+      "input_tokens": 16907,
+      "cache_read_input_tokens": 0,
+      "cache_creation_input_tokens": 0,
+      "output_tokens": 5666,
+      "batch": true
     }
   ]
 }

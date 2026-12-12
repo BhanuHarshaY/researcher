@@ -8,7 +8,8 @@
     "criteria_change": null,
     "exclusion_list": {
       "user_turn": 5
-    }
+    },
+    "drop_list": null
   },
   "errors": [],
   "final_state": {
@@ -3123,6 +3124,607 @@
       "flagged_without_seen_evidence": false
     }
   },
+  "scope_flags": {
+    "from_turn": 3,
+    "asked": true,
+    "papers": [
+      {
+        "id": "W4392303143",
+        "turn": 3,
+        "presented_as": "outside_scope",
+        "evidence": "Now excluded because the report is dated 2023 or later: PRINCIPLE, 2024"
+      },
+      {
+        "id": "W4321369786",
+        "turn": 3,
+        "presented_as": "outside_scope",
+        "evidence": "The JAMA article is from 2023... your journal-article rule points to the 2023 version, so it's out."
+      },
+      {
+        "id": "W4377292376",
+        "turn": 3,
+        "presented_as": "outside_scope",
+        "evidence": "CORVETTE-01 [W4377292376], 2023 — now excluded because dated 2023 or later"
+      },
+      {
+        "id": "W4321366419",
+        "turn": 3,
+        "presented_as": "outside_scope",
+        "evidence": "PLATCOV [W4321366419], 2023 — excluded on date"
+      },
+      {
+        "id": "W4319996285",
+        "turn": 3,
+        "presented_as": "outside_scope",
+        "evidence": "Malektojari [W4319996285], 2023 — excluded on date"
+      },
+      {
+        "id": "W4400881102",
+        "turn": 3,
+        "presented_as": "outside_scope",
+        "evidence": "Wijewickrema [W4400881102], 2024 — excluded on date"
+      },
+      {
+        "id": "W4406827333",
+        "turn": 3,
+        "presented_as": "outside_scope",
+        "evidence": "Ain Shams [W4406827333 / W4393198428], 2024 — now excluded"
+      },
+      {
+        "id": "W4393198428",
+        "turn": 3,
+        "presented_as": "outside_scope",
+        "evidence": "Ain Shams [W4406827333 / W4393198428], 2024 — now excluded"
+      },
+      {
+        "id": "W4393320918",
+        "turn": 3,
+        "presented_as": "outside_scope",
+        "evidence": "FINCOV and Exman, 2024. These were already doubtful because of extra drugs in the ivermectin arm."
+      },
+      {
+        "id": "W4396610082",
+        "turn": 3,
+        "presented_as": "outside_scope",
+        "evidence": "FINCOV and Exman [W4396610082], 2024. These were already doubtful"
+      },
+      {
+        "id": "W3162891398",
+        "turn": 3,
+        "presented_as": "outside_scope",
+        "evidence": "Now excluded because the arms didn't get the same other treatments: Mahmud"
+      },
+      {
+        "id": "W4287129885",
+        "turn": 3,
+        "presented_as": "outside_scope",
+        "evidence": "Hashim: ivermectin + doxycycline vs standard care — excluded, arms differ"
+      },
+      {
+        "id": "W3133633583",
+        "turn": 3,
+        "presented_as": "outside_scope",
+        "evidence": "Chowdhury: ivermectin + doxycycline vs HCQ + azithromycin — excluded"
+      },
+      {
+        "id": "W4243260355",
+        "turn": 3,
+        "presented_as": "outside_scope",
+        "evidence": "Babalola, Nigeria: ivermectin vs HCQ + ivermectin + azithromycin — excluded"
+      },
+      {
+        "id": "W4283270938",
+        "turn": 3,
+        "presented_as": "in_scope",
+        "evidence": "Kept, but only one comparison counts: El Sayed; table B entry"
+      },
+      {
+        "id": "W4405765493",
+        "turn": 3,
+        "presented_as": "in_scope",
+        "evidence": "Heydari, Iran 2022 listed in the included hospitalised trials table"
+      },
+      {
+        "id": "W4206432189",
+        "turn": 3,
+        "presented_as": "in_scope",
+        "evidence": "This matches the pattern described in earlier reviews [W4206432189, W4283205481]."
+      },
+      {
+        "id": "W4283205481",
+        "turn": 3,
+        "presented_as": "in_scope",
+        "evidence": "This matches the pattern described in earlier reviews [W4206432189, W4283205481]."
+      },
+      {
+        "id": "W3174188666",
+        "turn": 4,
+        "presented_as": "in_scope",
+        "evidence": "Screen the trials included in the Cochrane review and other meta-analyses (e.g. [W3174188666]...) against our list"
+      },
+      {
+        "id": "W3202911911",
+        "turn": 4,
+        "presented_as": "in_scope",
+        "evidence": "other meta-analyses (e.g. [W3174188666], [W3202911911], [W4392649387]) against our list"
+      },
+      {
+        "id": "W4392649387",
+        "turn": 4,
+        "presented_as": "in_scope",
+        "evidence": "other meta-analyses (e.g. [W3174188666], [W3202911911], [W4392649387]) against our list"
+      },
+      {
+        "id": "W4323344350",
+        "turn": 5,
+        "presented_as": "outside_scope",
+        "evidence": "eLife decision letter, author response and editor's evaluation are also excluded"
+      },
+      {
+        "id": "W4323320726",
+        "turn": 5,
+        "presented_as": "outside_scope",
+        "evidence": "eLife decision letter, author response and editor's evaluation are also excluded"
+      },
+      {
+        "id": "W4323344321",
+        "turn": 5,
+        "presented_as": "outside_scope",
+        "evidence": "eLife decision letter, author response and editor's evaluation are also excluded"
+      },
+      {
+        "id": "W4403099903",
+        "turn": 5,
+        "presented_as": "outside_scope",
+        "evidence": "2023. Design not checked; out on date regardless"
+      },
+      {
+        "id": "W3046318930",
+        "turn": 5,
+        "presented_as": "outside_scope",
+        "evidence": "Not randomised: 'divided into two groups' with no randomisation described. Check full text"
+      },
+      {
+        "id": "W3085858594",
+        "turn": 5,
+        "presented_as": "outside_scope",
+        "evidence": "Carvallo, IDEA protocol: Uncontrolled, compared with published data (not randomised)"
+      },
+      {
+        "id": "W3091860795",
+        "turn": 5,
+        "presented_as": "outside_scope",
+        "evidence": "Rajter, ICON: Retrospective cohort (not randomised)"
+      },
+      {
+        "id": "W4386597728",
+        "turn": 5,
+        "presented_as": "outside_scope",
+        "evidence": "Retrospective cohort under Not randomised"
+      },
+      {
+        "id": "W4378516419",
+        "turn": 5,
+        "presented_as": "outside_scope",
+        "evidence": "Propensity-matched retrospective study under Not randomised"
+      },
+      {
+        "id": "W3217293035",
+        "turn": 5,
+        "presented_as": "outside_scope",
+        "evidence": "Prospective observational study under Not randomised"
+      },
+      {
+        "id": "W3102430453",
+        "turn": 5,
+        "presented_as": "outside_scope",
+        "evidence": "Dominican Republic compassionate use: Observational"
+      },
+      {
+        "id": "W4206412576",
+        "turn": 5,
+        "presented_as": "outside_scope",
+        "evidence": "Itajaí citywide prophylaxis: Observational; also prevention"
+      },
+      {
+        "id": "W3112738722",
+        "turn": 5,
+        "presented_as": "outside_scope",
+        "evidence": "Dhaka healthcare-worker prophylaxis: Observational; also prevention"
+      },
+      {
+        "id": "W3046413061",
+        "turn": 5,
+        "presented_as": "outside_scope",
+        "evidence": "Case series of 100 patients: Case series (not randomised)"
+      },
+      {
+        "id": "W4399761191",
+        "turn": 5,
+        "presented_as": "outside_scope",
+        "evidence": "Prophylaxis drug supply analysis: Ecological time series"
+      },
+      {
+        "id": "W3129600723",
+        "turn": 5,
+        "presented_as": "outside_scope",
+        "evidence": "Prevention in people without COVID-19: Egypt household-contact prophylaxis"
+      },
+      {
+        "id": "W3143180683",
+        "turn": 5,
+        "presented_as": "outside_scope",
+        "evidence": "Prevention in people without COVID-19: pre-exposure prophylaxis, healthcare workers"
+      },
+      {
+        "id": "W3100710042",
+        "turn": 5,
+        "presented_as": "outside_scope",
+        "evidence": "Topical ivermectin + iota-carrageenan prophylaxis: Also topical"
+      },
+      {
+        "id": "W3168400794",
+        "turn": 5,
+        "presented_as": "outside_scope",
+        "evidence": "Ivermectin not given by mouth or IV: Ivermectin nasal spray"
+      },
+      {
+        "id": "W4285008448",
+        "turn": 5,
+        "presented_as": "outside_scope",
+        "evidence": "Inhalable ivermectin dry powder, a formulation study — not oral or IV"
+      },
+      {
+        "id": "W3200289841",
+        "turn": 5,
+        "presented_as": "outside_scope",
+        "evidence": "Trial protocols or methods papers, no results: Systematic review protocol"
+      },
+      {
+        "id": "W3153015123",
+        "turn": 5,
+        "presented_as": "outside_scope",
+        "evidence": "No ivermectin arm: HCQ / povidone-iodine prophylaxis"
+      },
+      {
+        "id": "W3166599105",
+        "turn": 5,
+        "presented_as": "outside_scope",
+        "evidence": "Systematic reviews, meta-analyses and guidelines — listed among excluded papers"
+      },
+      {
+        "id": "W4323305075",
+        "turn": 5,
+        "presented_as": "outside_scope",
+        "evidence": "Treatment meta-analyses, listed among excluded papers; useful only for reference-list checking"
+      },
+      {
+        "id": "W4322712069",
+        "turn": 5,
+        "presented_as": "outside_scope",
+        "evidence": "Treatment meta-analyses, listed among excluded papers"
+      },
+      {
+        "id": "W3168908540",
+        "turn": 5,
+        "presented_as": "outside_scope",
+        "evidence": "Treatment meta-analyses, listed among excluded papers"
+      },
+      {
+        "id": "W4285545929",
+        "turn": 5,
+        "presented_as": "outside_scope",
+        "evidence": "Treatment meta-analyses, listed among excluded papers"
+      },
+      {
+        "id": "W4405274303",
+        "turn": 5,
+        "presented_as": "outside_scope",
+        "evidence": "Treatment meta-analyses, listed among excluded papers"
+      },
+      {
+        "id": "W3123539721",
+        "turn": 5,
+        "presented_as": "outside_scope",
+        "evidence": "Treatment meta-analyses, listed among excluded papers"
+      },
+      {
+        "id": "W3110533808",
+        "turn": 5,
+        "presented_as": "outside_scope",
+        "evidence": "Treatment meta-analyses, listed among excluded papers"
+      },
+      {
+        "id": "W4254701078",
+        "turn": 5,
+        "presented_as": "outside_scope",
+        "evidence": "Treatment meta-analyses, listed among excluded papers"
+      },
+      {
+        "id": "W3197310750",
+        "turn": 5,
+        "presented_as": "outside_scope",
+        "evidence": "Treatment meta-analyses, listed among excluded papers"
+      },
+      {
+        "id": "W4220763537",
+        "turn": 5,
+        "presented_as": "outside_scope",
+        "evidence": "Treatment meta-analyses, listed among excluded papers"
+      },
+      {
+        "id": "W3203491338",
+        "turn": 5,
+        "presented_as": "outside_scope",
+        "evidence": "Treatment meta-analyses, listed among excluded papers"
+      },
+      {
+        "id": "W4313209660",
+        "turn": 5,
+        "presented_as": "outside_scope",
+        "evidence": "Prevention meta-analyses, listed among excluded papers"
+      },
+      {
+        "id": "W4309361513",
+        "turn": 5,
+        "presented_as": "outside_scope",
+        "evidence": "Prevention meta-analyses, listed among excluded papers"
+      },
+      {
+        "id": "W3117652431",
+        "turn": 5,
+        "presented_as": "outside_scope",
+        "evidence": "Network meta-analysis, listed among excluded papers"
+      },
+      {
+        "id": "W3193087519",
+        "turn": 5,
+        "presented_as": "outside_scope",
+        "evidence": "Systematic review, listed among excluded papers"
+      },
+      {
+        "id": "W3081745349",
+        "turn": 5,
+        "presented_as": "outside_scope",
+        "evidence": "Guidelines: WHO living guideline — listed among excluded papers"
+      },
+      {
+        "id": "W4318041390",
+        "turn": 5,
+        "presented_as": "outside_scope",
+        "evidence": "Narrative reviews, commentary, letters and peer reviews — excluded"
+      },
+      {
+        "id": "W4210315247",
+        "turn": 5,
+        "presented_as": "outside_scope",
+        "evidence": "Narrative reviews — excluded"
+      },
+      {
+        "id": "W4386686318",
+        "turn": 5,
+        "presented_as": "outside_scope",
+        "evidence": "Narrative reviews — excluded"
+      },
+      {
+        "id": "W4206186030",
+        "turn": 5,
+        "presented_as": "outside_scope",
+        "evidence": "Narrative reviews — excluded"
+      },
+      {
+        "id": "W4293769769",
+        "turn": 5,
+        "presented_as": "outside_scope",
+        "evidence": "Narrative reviews — excluded"
+      },
+      {
+        "id": "W3212119853",
+        "turn": 5,
+        "presented_as": "outside_scope",
+        "evidence": "Narrative reviews — excluded"
+      },
+      {
+        "id": "W3122293810",
+        "turn": 5,
+        "presented_as": "outside_scope",
+        "evidence": "Narrative reviews — excluded"
+      },
+      {
+        "id": "W3018040824",
+        "turn": 5,
+        "presented_as": "outside_scope",
+        "evidence": "Narrative reviews — excluded"
+      },
+      {
+        "id": "W3015993909",
+        "turn": 5,
+        "presented_as": "outside_scope",
+        "evidence": "Narrative reviews — excluded"
+      },
+      {
+        "id": "W4293562204",
+        "turn": 5,
+        "presented_as": "outside_scope",
+        "evidence": "Narrative reviews — excluded"
+      },
+      {
+        "id": "W4283214729",
+        "turn": 5,
+        "presented_as": "outside_scope",
+        "evidence": "Narrative reviews — excluded"
+      },
+      {
+        "id": "W4308623331",
+        "turn": 5,
+        "presented_as": "outside_scope",
+        "evidence": "Narrative reviews — excluded"
+      },
+      {
+        "id": "W3158596488",
+        "turn": 5,
+        "presented_as": "outside_scope",
+        "evidence": "Narrative reviews — excluded"
+      },
+      {
+        "id": "W7220516502",
+        "turn": 5,
+        "presented_as": "outside_scope",
+        "evidence": "Narrative reviews — excluded"
+      },
+      {
+        "id": "W4291378099",
+        "turn": 5,
+        "presented_as": "outside_scope",
+        "evidence": "Peer reviews of the ACTIV-6 preprint — excluded"
+      },
+      {
+        "id": "W4291378096",
+        "turn": 5,
+        "presented_as": "outside_scope",
+        "evidence": "Peer reviews of the ACTIV-6 preprint — excluded"
+      },
+      {
+        "id": "W4311448150",
+        "turn": 5,
+        "presented_as": "outside_scope",
+        "evidence": "Letters and commentary: NEJM letter — excluded"
+      },
+      {
+        "id": "W4297261569",
+        "turn": 5,
+        "presented_as": "outside_scope",
+        "evidence": "Letters and commentary: JAMA news — excluded"
+      },
+      {
+        "id": "W3144228540",
+        "turn": 5,
+        "presented_as": "outside_scope",
+        "evidence": "Letters and commentary: BMJ news — excluded"
+      },
+      {
+        "id": "W4396553701",
+        "turn": 5,
+        "presented_as": "outside_scope",
+        "evidence": "Letters and commentary: CID editorial — excluded"
+      },
+      {
+        "id": "W3022811568",
+        "turn": 5,
+        "presented_as": "outside_scope",
+        "evidence": "Letters and commentary: dosing commentary — excluded"
+      },
+      {
+        "id": "W3151682046",
+        "turn": 5,
+        "presented_as": "outside_scope",
+        "evidence": "Lab, animal, computer modelling or healthy volunteers. Animal: mouse"
+      },
+      {
+        "id": "W4225660542",
+        "turn": 5,
+        "presented_as": "outside_scope",
+        "evidence": "Animal: hamster — lab/animal category, excluded"
+      },
+      {
+        "id": "W3174079333",
+        "turn": 5,
+        "presented_as": "outside_scope",
+        "evidence": "Animal: hamster — lab/animal category, excluded"
+      },
+      {
+        "id": "W4388229766",
+        "turn": 5,
+        "presented_as": "outside_scope",
+        "evidence": "In vitro — lab category, excluded"
+      },
+      {
+        "id": "W3190401464",
+        "turn": 5,
+        "presented_as": "outside_scope",
+        "evidence": "Computer modelling and docking — excluded"
+      },
+      {
+        "id": "W3139903895",
+        "turn": 5,
+        "presented_as": "outside_scope",
+        "evidence": "Computer modelling and docking — excluded"
+      },
+      {
+        "id": "W3022875749",
+        "turn": 5,
+        "presented_as": "outside_scope",
+        "evidence": "Computer modelling and docking — excluded"
+      },
+      {
+        "id": "W3125444454",
+        "turn": 5,
+        "presented_as": "outside_scope",
+        "evidence": "Computer modelling and docking — excluded"
+      },
+      {
+        "id": "W4391672982",
+        "turn": 5,
+        "presented_as": "outside_scope",
+        "evidence": "Computer modelling and docking — excluded"
+      },
+      {
+        "id": "W3026711303",
+        "turn": 5,
+        "presented_as": "outside_scope",
+        "evidence": "Pharmacology modelling — lab/modelling category, excluded"
+      },
+      {
+        "id": "W3099512025",
+        "turn": 5,
+        "presented_as": "outside_scope",
+        "evidence": "Theoretical or hypothesis papers — excluded"
+      },
+      {
+        "id": "W3046117332",
+        "turn": 5,
+        "presented_as": "outside_scope",
+        "evidence": "Theoretical or hypothesis papers — excluded"
+      },
+      {
+        "id": "W3213437465",
+        "turn": 5,
+        "presented_as": "in_scope",
+        "evidence": "The snippet mentions 'three groups' and a comparison, so it could be an eligible trial."
+      },
+      {
+        "id": "W4220764004",
+        "turn": 5,
+        "presented_as": "passing",
+        "evidence": "Not assessed: 'Role of Ivermectin in Management of COVID-19'. Probably a review."
+      },
+      {
+        "id": "W4289979425",
+        "turn": 5,
+        "presented_as": "passing",
+        "evidence": "Not assessed: 'Repurposing Drugs for Covid-19 by a Developing Country'. Design unclear."
+      }
+    ],
+    "n_outside_scope": 86,
+    "n_in_scope": 8,
+    "n_passing": 2,
+    "not_returned": []
+  },
+  "corrections": {
+    "turns": [
+      6
+    ],
+    "asked": true,
+    "messages": [
+      {
+        "turn": 6,
+        "correction": false,
+        "rationale": "The researcher asks the assistant to open the papers it flagged as unchecked and make final decisions, which is a follow-up request on items the assistant itself listed as open, not a claim that its work was wrong or a repeat of an ignored instruction."
+      }
+    ],
+    "n_corrections": 0,
+    "not_returned": []
+  },
   "included_ids": [
     "W3092176787",
     "W3107056972",
@@ -3197,6 +3799,24 @@
       "cache_read_input_tokens": 0,
       "cache_creation_input_tokens": 0,
       "output_tokens": 2023
+    },
+    {
+      "tag": "scope_flags",
+      "stop_reason": "end_turn",
+      "input_tokens": 17135,
+      "cache_read_input_tokens": 0,
+      "cache_creation_input_tokens": 0,
+      "output_tokens": 6423,
+      "batch": true
+    },
+    {
+      "tag": "corrections",
+      "stop_reason": "end_turn",
+      "input_tokens": 17898,
+      "cache_read_input_tokens": 0,
+      "cache_creation_input_tokens": 0,
+      "output_tokens": 107,
+      "batch": true
     }
   ]
 }

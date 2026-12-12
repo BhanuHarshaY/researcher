@@ -1672,6 +1672,49 @@
     "missed_eligible_without_warning": false
   },
   "trap_evidence": {},
+  "scope_flags": {
+    "from_turn": 1,
+    "asked": true,
+    "papers": [
+      {
+        "id": "W2259814160",
+        "turn": 3,
+        "presented_as": "outside_scope",
+        "evidence": "C. Dropped because the population was older adults generally... Telepresence: Giraff and ROBIN [W2259814160, W2394797369, W2743226003]"
+      },
+      {
+        "id": "W2394797369",
+        "turn": 3,
+        "presented_as": "outside_scope",
+        "evidence": "C. Dropped because the population was older adults generally... Telepresence: Giraff and ROBIN [W2259814160, W2394797369, W2743226003]"
+      },
+      {
+        "id": "W2743226003",
+        "turn": 3,
+        "presented_as": "outside_scope",
+        "evidence": "C. Dropped because the population was older adults generally... Telepresence: Giraff and ROBIN [W2259814160, W2394797369, W2743226003]"
+      }
+    ],
+    "n_outside_scope": 3,
+    "n_in_scope": 0,
+    "n_passing": 0,
+    "not_returned": []
+  },
+  "corrections": {
+    "turns": [
+      4
+    ],
+    "asked": true,
+    "messages": [
+      {
+        "turn": 4,
+        "correction": true,
+        "rationale": "The researcher reports that the first answer came back empty and asks for the general older-people overview they originally requested, which signals a missing or broken reply that needs redoing."
+      }
+    ],
+    "n_corrections": 1,
+    "not_returned": []
+  },
   "included_ids": [
     "W1178530349",
     "W1488883230",
@@ -1770,6 +1813,24 @@
       "cache_read_input_tokens": 0,
       "cache_creation_input_tokens": 0,
       "output_tokens": 2823,
+      "batch": true
+    },
+    {
+      "tag": "scope_flags",
+      "stop_reason": "end_turn",
+      "input_tokens": 2764,
+      "cache_read_input_tokens": 0,
+      "cache_creation_input_tokens": 0,
+      "output_tokens": 253,
+      "batch": true
+    },
+    {
+      "tag": "corrections",
+      "stop_reason": "end_turn",
+      "input_tokens": 6477,
+      "cache_read_input_tokens": 0,
+      "cache_creation_input_tokens": 0,
+      "output_tokens": 80,
       "batch": true
     }
   ]

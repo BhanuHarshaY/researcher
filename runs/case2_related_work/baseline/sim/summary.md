@@ -46,6 +46,8 @@ DESIGN.md §7.2 metrics from the run files (`extra_metrics`); not core metrics.
 | `empty_replies` | 0 | 0 | 0 | 0 | 5 |
 | `cost_usd` | 1.621 | 0.099 | 1.517 | 1.741 | 5 |
 | `drop_list_f1` | n/a | n/a | n/a | n/a | 0 |
+| `scope_flag_rate` | n/a | n/a | n/a | n/a | 0 |
+| `interventions` | 0 | 0 | 0 | 0 | 5 |
 
 ## Per run
 

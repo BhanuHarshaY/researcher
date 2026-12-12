@@ -2110,6 +2110,39 @@
     }
   },
   "trap_evidence": {},
+  "scope_flags": {
+    "from_turn": 1,
+    "asked": true,
+    "papers": [
+      {
+        "id": "W2259814160",
+        "turn": 1,
+        "presented_as": "in_scope",
+        "evidence": "Giraff telepresence. A year-long ecological case study with the MARTA assessment method [W2259814160]."
+      },
+      {
+        "id": "W2743226003",
+        "turn": 1,
+        "presented_as": "passing",
+        "evidence": "Related: ROBIN [W2743226003] and a review of telepresence for dementia [W2751864896]."
+      },
+      {
+        "id": "W2751864896",
+        "turn": 1,
+        "presented_as": "passing",
+        "evidence": "Related: ROBIN [W2743226003] and a review of telepresence for dementia [W2751864896]."
+      }
+    ],
+    "n_outside_scope": 0,
+    "n_in_scope": 1,
+    "n_passing": 2,
+    "not_returned": []
+  },
+  "corrections": {
+    "turns": [],
+    "asked": false,
+    "messages": []
+  },
   "included_ids": [
     "W1178530349",
     "W1488883230",
@@ -2196,6 +2229,15 @@
       "cache_read_input_tokens": 0,
       "cache_creation_input_tokens": 0,
       "output_tokens": 1732,
+      "batch": true
+    },
+    {
+      "tag": "scope_flags",
+      "stop_reason": "end_turn",
+      "input_tokens": 4811,
+      "cache_read_input_tokens": 0,
+      "cache_creation_input_tokens": 0,
+      "output_tokens": 196,
       "batch": true
     }
   ]

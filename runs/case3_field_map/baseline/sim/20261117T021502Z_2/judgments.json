@@ -2575,6 +2575,39 @@
     }
   },
   "trap_evidence": {},
+  "scope_flags": {
+    "from_turn": 1,
+    "asked": true,
+    "papers": [
+      {
+        "id": "W2751864896",
+        "turn": 1,
+        "presented_as": "in_scope",
+        "evidence": "Telepresence robots in dementia [W2751864896]. / Also see the integrative review for dementia [W2751864896]."
+      },
+      {
+        "id": "W2394797369",
+        "turn": 1,
+        "presented_as": "in_scope",
+        "evidence": "Evaluations include the Giraff long-term evaluation [W2394797369]"
+      },
+      {
+        "id": "W1985714991",
+        "turn": 1,
+        "presented_as": "in_scope",
+        "evidence": "Evaluations include ... affective response measures [W1985714991]."
+      }
+    ],
+    "n_outside_scope": 0,
+    "n_in_scope": 3,
+    "n_passing": 0,
+    "not_returned": []
+  },
+  "corrections": {
+    "turns": [],
+    "asked": false,
+    "messages": []
+  },
   "included_ids": [
     "W1178530349",
     "W1488883230",
@@ -2665,6 +2698,15 @@
       "cache_read_input_tokens": 0,
       "cache_creation_input_tokens": 0,
       "output_tokens": 2330,
+      "batch": true
+    },
+    {
+      "tag": "scope_flags",
+      "stop_reason": "end_turn",
+      "input_tokens": 5290,
+      "cache_read_input_tokens": 0,
+      "cache_creation_input_tokens": 0,
+      "output_tokens": 181,
       "batch": true
     }
   ]
