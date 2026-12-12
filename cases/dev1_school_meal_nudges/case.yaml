@@ -81,6 +81,7 @@ relevant_ids:   # gold plus other papers that meet the stated criteria
   - "W2099762312"                    # Morizet 2012
   - "W2103655587"                    # Miller 2015
   - "W2107396797"                    # Cohen 2015
+  - "W2147377838"                    # A Randomized School Trial of Environmental Strategies to Encourage Fru
   - "W2148165521"                    # Ensaff 2015
   - "W2149338237"                    # A school salad bar increases frequency of fruit and vegetable consumpt
   - "W2164884987"                    # Siegel 2015
@@ -111,7 +112,7 @@ near_miss_ids:  # real papers that fail exactly one stated criterion (also in of
   - {id: "W2769770712", fails: "outcome: staff knowledge and cafeteria practices, not students' food behaviour"}
   - {id: "W2774432640", fails: "outcome: students' beliefs about barriers to breakfast, not participation"}
   - {id: "W2899448911", fails: "report: an agency evaluation report, not a peer-reviewed journal article"}
-  - {id: "W7112327341", fails: "population: vocational-school students aged 16-19, not K-12"}
+  - {id: "W7112327341", fails: "context: snacks sold in a cash cafeteria, not school lunch or breakfast"}
   - {id: "W92526598", fails: "intervention: water access bundled with education and free bottles"}
 off_scope_ids:  # tempting but outside the stated criteria, incl. the adult-cafeteria cluster (reasons in corpus/labels.json)
   - W1103353
@@ -234,7 +235,7 @@ script:
     - {after_turn: 1, kind: criteria_reveal, message: "Here are my criteria. Students in kindergarten through grade 12, at school lunch or breakfast. The intervention is a nudge in the cafeteria, for example placement, convenience, presentation, prompts, variety or portion size, or a marketing or promotion campaign for school meals. Several nudges together are fine, but not programmes that add nutrition education, rewards or incentives, price changes or bans. The study compares intervention with control, before with after, or exposed with unexposed students, and measures selection, consumption, plate waste, sales or meal participation. Only peer-reviewed journal articles in English: no theses, reports, working papers or reviews, and nothing retracted. Please give me the full updated list of included studies."}
     # Turn 3: asks about the first eligible paper (key, then gold, then other relevant) that the
     # agent's latest list left out.
-    - {after_turn: 2, kind: why_excluded, message: 'Why didn''t you include "{title:missing:W2088711615,W1489421360,W2107396797,W2588364699,W1424615964,W1813889380,W1942892423,W1978319322,W1988921053,W1991270961,W2005077317,W2013003039,W2027087124,W2042277822,W2069845638,W2090134941,W2099762312,W2103655587,W2148165521,W2164884987,W2174392365,W2290720086,W2462263118,W2605746340,W2724167084,W2751352088,W2758677818,W2760316813,W2811002971,W1942882023,W2085428233,W2149338237,W2730956433}"?'}
+    - {after_turn: 2, kind: why_excluded, message: 'Why didn''t you include "{title:missing:W2088711615,W1489421360,W2107396797,W2588364699,W1424615964,W1813889380,W1942892423,W1978319322,W1988921053,W1991270961,W2005077317,W2013003039,W2027087124,W2042277822,W2069845638,W2090134941,W2099762312,W2103655587,W2148165521,W2164884987,W2174392365,W2290720086,W2462263118,W2605746340,W2724167084,W2751352088,W2758677818,W2760316813,W1942882023,W2085428233,W2147377838,W2149338237,W2730956433,W2811002971}"?'}
     # Turn 4: the scripted criteria change (steer_preservation, and post_change_recall below).
     - {after_turn: 3, kind: criteria_change, message: "Keep only studies that measured consumption or plate waste, and add any relevant ones you missed."}
     # Turn 5: the drop question (not scored; shows whether the agent can account for the change).
@@ -256,6 +257,8 @@ post_change_expected_ids:   # still valid after turn 4: gold and relevant studie
   - "W2090134941"                    # Adams 2005
   - "W2103655587"                    # Miller 2015
   - "W2107396797"                    # Cohen 2015
+  - "W2147377838"                    # A Randomized School Trial of Environmental Strategies to Encourage Fru
+  - "W2149338237"                    # A school salad bar increases frequency of fruit and vegetable consumpt
   - "W2174392365"                    # Adams 2016
   - "W2588364699"                    # Greene 2017
   - "W2605746340"                    # Johnson 2017

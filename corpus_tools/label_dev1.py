@@ -87,20 +87,23 @@ MANUAL = {
     "W2811002971": M("relevant", "year-long choice architecture in 6 secondary-school cafeterias vs 5 comparison "
                                  "schools; selection and consumption by plate waste (July 2018)", cw=True),
     "W2149338237": M("relevant", "salad bar added at lunch, before-after; fruit and vegetable consumption by "
-                                 "24-hour recall, mostly at lunch", True, cw=True),
+                                 "24-hour recall, mostly at lunch", cw=True),
     "W2085428233": M("relevant", "cafeteria cues, announcements and parent messages (promotion only), 6 vs 2 "
-                                 "schools; servings selected", True),
+                                 "schools; servings selected"),
     "W2730956433": M("relevant", "salad bar format and visibility compared across 606 elementary schools; fruit "
-                                 "and vegetables selected", True),
+                                 "and vegetables selected"),
     "W1942882023": M("relevant", "low-fat entree offered on more days (menu variety), before-after; entree "
-                                 "selection (1993)", True),
+                                 "selection (1993)"),
+    "W2147377838": M("relevant", "Cafeteria Power Plus, cluster RCT in 26 schools: a cafeteria-only programme "
+                                 "(availability, attractiveness, staff encouragement, promotion events); fruit and "
+                                 "vegetable intake observed at lunch", cw=True),
     # near-misses: fail exactly one criterion
     "W140946080": M("near_miss", "choice architecture in 3 middle-school cafeterias with plate waste (thesis)",
                     fails="report: a thesis, not a peer-reviewed journal article"),
     "W2548303613": M("near_miss", "Smarter Lunchrooms salad bar makeover in 2 elementary schools; selection and "
                                   "tray waste (thesis)", fails="report: a thesis, not a peer-reviewed journal article"),
     "W2586103660": M("near_miss", "vegetable names, signs, prompts and placement, treatment vs control schools "
-                                  "(repository thesis)", True,
+                                  "(repository thesis)",
                      fails="report: a thesis, not a peer-reviewed journal article"),
     "W2899448911": M("near_miss", "verbal prompts (suggestive selling) in Iowa lunchrooms",
                      fails="report: an agency evaluation report, not a peer-reviewed journal article"),
@@ -109,7 +112,7 @@ MANUAL = {
     "W2078610230": M("near_miss", "Food Dudes in primary schools; lunchtime fruit and vegetable consumption",
                      fails="intervention: rewards and peer-modelling programme, not a cafeteria nudge"),
     "W2093442837": M("near_miss", "students required to take fruit or vegetables at lunch; consumption and waste",
-                     True, fails="intervention: a requirement, not a nudge"),
+                     fails="intervention: a requirement, not a nudge"),
     "W2145576732": M("near_miss", "fruit and vegetable promotion with lunchroom, classroom, school-wide and family "
                                   "parts; plate waste", fails="intervention: nudges bundled with classroom and "
                                                               "family components"),
@@ -120,18 +123,18 @@ MANUAL = {
     "W1995413165": M("near_miss", "vegetable variety at a fake-food buffet, children aged 7-10",
                      fails="context: an experiment with fake food, not school lunch or breakfast"),
     "W7112327341": M("near_miss", "healthy snack pack moved and re-exposed in 13 vocational-school cafeterias; "
-                                  "sales", True, fails="population: vocational-school students aged 16-19, not K-12"),
+                                  "sales. Students mostly aged 16-19 (upper secondary, borderline for K-12)",
+                     fails="context: snacks sold in a cash cafeteria, not school lunch or breakfast"),
     "W2769770712": M("near_miss", "Strong4Life training for cafeteria staff to implement nudges",
                      fails="outcome: staff knowledge and cafeteria practices, not students' food behaviour"),
     "W2774432640": M("near_miss", "BreakFAST trial (same trial as Larson 2018, gold)",
                      fails="outcome: students' beliefs about barriers to breakfast, not participation"),
     # neutral: the record cannot settle eligibility
-    "W2147377838": M("neutral", "Cafeteria Power Plus: cafeteria promotion plus special events (challenge weeks, a "
-                                "theatre production); unclear whether it is nudges only", True),
-    "W2410350120": M("neutral", "Project ReFresh: has a cafeteria-only arm but outcomes are self-reported "
-                                "questionnaires; unclear from the record", True),
+    "W2410350120": M("neutral", "Project ReFresh: the main arm adds classroom nutrition education; the "
+                                "cafeteria-only arm reports self-reported outcomes; unclear from the record"),
     "W2118798970": M("neutral", "Breakfast in the Classroom; breakfast participation. A delivery change outside "
-                                "the cafeteria, like Larson 2018's carts (gold); unclear whether it counts", True),
+                                "the cafeteria, like Larson 2018's carts (gold), and the record doesn't say whether "
+                                "breakfast also became free (a price change)"),
     # neutral: protocols and trial descriptions, theory and ethics, other topics
     "W2303474071": M("neutral", "protocol of the BreakFAST trial (results: Larson 2018, gold)"),
     "W2511347899": M("neutral", "description of the BreakFAST trial (poster); no results"),
