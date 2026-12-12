@@ -1347,6 +1347,7 @@ to an old one. Until Dec 2, owners may adjust their "owner default" decisions
 | 11 Dec 2026 | Batch scoring (§7.1): `harness.metrics.score --batch [--wait]` (`harness/metrics/batch.py`). The scoring code is unchanged; the judge's calls are answered from a store of Message Batches results kept by a hash of each request (`runs/_judge_batches/`, gitignored), and each pass sends the requests still unanswered as one batch, so scoring takes as many batches as the judge has dependent rounds (usually two). Judge usage from a batch carries `"batch": true` in `judgments.json`, and `harness/llm/pricing.py` charges it at half price; `cost.json` is rewritten with the judge. A failed request is sent once more, then counts as a judge error | Scoring (Phase 1): every paid run is scored through the Batch API | Pending team review |
 | 11 Dec 2026 | OD2 re-fit (below): the split becomes search 10, chase 5, full records 19, status 2; full records leave the calls the notice sweep and the preprint checks need (the status floor), so only per-paper status checks give way. The 7 Dec OD2 entry is unchanged | The full-record share of 13 was provisional; with screener B recall-oriented, dev1 Gemini runs wanted 18–45 records per working turn and opened 15–16 | Pending team agreement |
 | 11 Dec 2026 | Freeze mechanics and a cost guard (below): `python -m harness.freeze` writes `freeze.json`; `run.py` refuses a proposed run on a test case unless the provider is anthropic and the checkout is the valid freeze; `--max-cost-usd`. `config.json` gains `freeze_tag`, `max_cost_usd` and `stopped_by_cost` for proposed runs, and the trajectory a `stopped_by_cost` event | §6 and §3.1 describe the refusal and `freeze_tag`, but neither existed; calibration and final runs need a hard cost stop | Pending team review |
+| 11 Dec 2026 | Sim user gate answers on Claude (below): on anthropic the gate call carries no API schema and the reply text is parsed with `SimGateAnswer` (same retry and fallback); an API error on a gate call becomes a `sim_gate_fallback` with reason `api_error` instead of breaking the agent's turn. Gemini and fake requests are unchanged | The Claude smoke test before calibration: the API rejects `SimGateAnswer`'s schema (400, "The compiled grammar is too large"), which would have broken every sim-mode turn with a gate | Pending team review |
 
 ### 2 Dec 2026: Contracts v1 clarifications
 
@@ -2156,3 +2157,44 @@ run's `config.json` gains no fields.
      a run can end up to one call's cost over it.
    - **Not for the baseline:** it calls the Anthropic SDK itself and stays
      unchanged, so `--max-cost-usd` with `--agent baseline` is refused.
+
+### 11 Dec 2026: Sim user gate answers on Claude
+
+**Status: pending team review** (`fix/sim-gate-anthropic`). This changes how
+the sim user's gate requests are made on anthropic. The gate rules
+(`shared/sim_gate_rules.md`) and the contracts are unchanged.
+
+**What the smoke test found.** Before calibration, one real call per LLM
+node went through our own `AnthropicClient` on Sonnet 5.5, for $0.30 in all.
+- **Every agent node was accepted.** Each validated against its model and
+  ended with `end_turn`. The largest output was 5,384 of 16,000 tokens, from
+  a 25-paper screening batch.
+- **The sim user's gate answer was rejected:** 400, "The compiled grammar is
+  too large, which would cause performance issues". `SimGateAnswer.edits` is
+  a union of 15 edit types (about 10.5k characters of JSON Schema), too large
+  for Claude's structured output; Gemini accepts it. The sim user caught only
+  schema errors and stopped replies, so the 400 reached the agent: every
+  sim-mode turn with a gate would have ended as an `agent_error`.
+
+**The change** (`harness/users/sim_user.py`):
+1. **No API schema on anthropic.** The gate call carries no schema, and the
+   reply text (code fences removed) is parsed with `SimGateAnswer`. The gate
+   rules' "Reply format" section already tells the model to reply with one
+   JSON object and gives every op. A reply that doesn't parse gets the
+   existing retry (`GATE_ATTEMPTS`), then the existing `sim_gate_fallback`
+   with reason `invalid`. The checks after parsing (`GateResponse`,
+   `response_errors`, SG2–SG9) are unchanged. Gemini and fake keep the
+   schema, so their requests don't change.
+2. **API errors.** A provider API error on a gate call that the client's
+   retry policy didn't clear is answered by the fallback (approve) and
+   recorded as a `sim_gate_fallback` with reason `api_error` and the error
+   message. That covers a 4xx, a connection error, and retries used up. It
+   isn't retried again and doesn't break the agent's turn. A cost stop
+   (`CostLimitReached`) is not an API error and still stops the run. These
+   fallbacks stay visible: calibration and the final runs report them with
+   the other `sim_gate_fallback` reasons.
+
+**Checked.** The same captured gate request, sent to Claude with no schema,
+came back as an edit that validates against `SimGateAnswer` and
+`GateResponse`. The baseline's sim user never answers gates, so its requests
+are unchanged; the baseline replay confirms it.
