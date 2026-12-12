@@ -1341,7 +1341,7 @@ to an old one. Until Dec 2, owners may adjust their "owner default" decisions
 | 10 Dec 2026 | Scope (below): one rule for a category's scope, shared by the agent and the interface (`harness/scope.py`); a scope criterion in every version with categories, and out-of-scope papers excluded under it by a user decision. Also a `route` trajectory event and UTF-8 run files in `harness/recorder.py` | Orchestration (Phase 1, task P2): out-of-scope papers must be excludes to be listed as outside scope | Pending team review |
 | 10 Dec 2026 | Screener replies checked paper by paper (below): a reply that fails the schema is salvaged verdict by verdict, over-long quotes and rationales are trimmed and logged as `screener_fix`, and only failed papers are retried; screeners also see the venue | Recall (Phase 1, task P3 part A): one over-long quote voided a 19-paper resolve batch on dev1 | Pending team review |
 | 10 Dec 2026 | Steering (below): when re-search runs (a facet criterion added or changed, a request for missed papers, or a G1 facet edit, re-planned in round 2); the partial re-screen picked when G1 approves, with unsure papers carried; the researcher's own decisions stand; the paper-set diff | Steering (Phase 1, task P3 part B) | Pending team review |
-| 11 Dec 2026 | Screening (below): screener B gets its recall-oriented prompt, and A/C and `resolve` full prompts; quotes are matched with accents, curly quotes and dashes normalized too, and stored as the seen text has them; `resolve` opens splits first, then unsures, then title-only papers by citations from included papers; a combined include or unsure takes the category two screeners chose | Screening (Phase 1): B had A's placeholder prompt; a stored quote could fail the contract's verbatim check; one screener's category could exclude a paper by scope | Pending team review |
+| 11 Dec 2026 | Screening (below): screener B gets its recall-oriented prompt, and A/C and `resolve` full prompts; quotes are matched with accents, curly quotes and dashes normalized too, and stored as the seen text has them; `resolve` opens splits first, then unsures, then title-only papers by citations from included papers; a combined include or unsure takes the category two screeners chose. PR #16 review: `resolve` uses B's evidence standard and never overrules two screeners on a judgement call; it keeps the screeners' category; every title-only exclude by A, and every exclude by A of a paper the previous version included (partial re-screen), also goes to B (OD6) | Screening (Phase 1): B had A's placeholder prompt; a stored quote could fail the contract's verbatim check; one screener's category could exclude a paper by scope. Review run on dev1: `resolve` excluded two papers two screeners had included | Pending team review |
 
 ### 2 Dec 2026: Contracts v1 clarifications
 
@@ -1876,3 +1876,49 @@ are unchanged.
    an out-of-scope category, and `apply_scope` then excluded it as the
    researcher's scope decision. A combined exclude keeps its deciding
    screener's category, which goes with its criterion.
+
+Added in the PR #16 review (also pending team review):
+
+5. **What `resolve` may decide.** On the full record it uses B's standard:
+   - it excludes only on explicit evidence in the record;
+   - it includes only if the record shows the paper meets the criteria;
+   - a judgement call stays `unsure` and goes to G2, where the card shows the
+     screeners' votes.
+
+   Code enforces the two-screener part. When at least two screeners voted
+   include (or exclude), a `resolve` verdict against them stands only if its
+   quote is from the full record (basis `full`) and isn't in the title or
+   snippet the screeners saw. Otherwise it is logged as a `resolver`
+   decision, `unsure`, with a rationale starting "Left for you". In the
+   review run, `resolve` excluded W2090134941 (votes unsure/include/include)
+   and W2605746340 this way. Without two such votes (a unanimous or a single
+   screener's unsure), `resolve` decides.
+6. **`resolve` keeps the screeners' category,** that is, the category of the
+   decision it resolves. With none, it keeps its own unless that is out of
+   scope. An exclusion by `resolve` under the scope criterion, of a paper the
+   screeners placed in scope, is held as `unsure`. One resolver can't move a
+   paper out of scope, just as one screener can't (item 4).
+7. **Title-only excludes go to B (OD6).** §4.2 sends B and C only A's
+   includes and unsures, plus a fixed-seed 20% of A's excludes. Now every
+   other exclude A makes from a title alone also goes to B, because titles are
+   the weakest evidence and cheap to screen.
+   - **If B also excludes it,** the two agree and A's exclusion stands; B's
+     exclude is logged and there is no combiner decision.
+   - **If B doesn't,** C screens it too, and the three combine as usual. A
+     split goes to `resolve`.
+   - **The batch rule is unchanged:** only a disagreement on a sampled exclude
+     sends the whole batch to B and C.
+
+   This adds B calls (and sometimes C calls) to screening. The budget re-fit
+   should count them; they are model calls, not tool calls.
+8. **A paper the previous version included goes to B too (OD6).** In a
+   partial re-screen (§4.3, the 10 Dec steering entry), when A excludes a
+   paper the previous version included, B screens it too. If B also excludes
+   it, A's exclusion stands; if not, C screens it and the three votes combine
+   as usual. This is the same pattern as item 7, and the reason is the same:
+   dropping a paper the researcher already saw in the set shouldn't rest on
+   one screener, and it is exactly what the drop list reports. In the review
+   run on dev1 (12 Dec), A alone dropped W2090134941 and W2605746340 this
+   way on turn 2: resolve had included both on turn 1, and neither exclude
+   was in the 20% sample. The budget re-fit's run will measure the added
+   model calls.

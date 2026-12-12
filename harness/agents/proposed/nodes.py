@@ -948,32 +948,45 @@ class Pipeline:
             c.update(authors=paper.get("authors") or [], doi=paper.get("doi"))
         return c
 
-    def _screen_ids(self, s, ids, crit, decisions, papers, batch_prefix, node="screen"):
+    def _screen_ids(self, s, ids, crit, decisions, papers, batch_prefix, node="screen", was_included=()):
+        """Screen ids in batches (A, then B and C under OD6's adaptive rule) and combine. An exclude by A goes to
+        B outside the 20% sample too when A made it from a title alone, or when the paper is in was_included
+        (the partial re-screen: papers the previous version included, which the researcher saw in the set)."""
         version, out_of_scope = crit["version"], self.out_of_scope(crit)
+        was_included = set(was_included)
         for b in range(0, len(ids), BATCH_SIZE):
             batch = ids[b:b + BATCH_SIZE]
             batch_id = f"t{s['turn']}-b{batch_prefix + b // BATCH_SIZE:02d}"
             votes = {"A": self._screener(s, node, "A", batch, crit, batch_id, papers)}
             for pid, v in votes["A"].items():
                 self._log_verdict(s, decisions, pid, v, version, "A")
-            # adaptive sampling (OD6): B and C see A's includes and unsures plus a seeded 20% of its excludes
+            # adaptive sampling (OD6): B and C see A's includes and unsures plus a seeded 20% of its excludes.
+            # Every other exclude A made from a title alone (titles are the weakest evidence and cheap to screen),
+            # or of a paper the previous version included (dropping a paper the researcher saw in the set
+            # shouldn't rest on one screener), also goes to B; C sees it too only when B doesn't also exclude
+            # it, and then the three combine.
             excl = [p for p in batch if votes["A"][p]["verdict"] == "exclude"]
             sample = random.Random(batch_id).sample(excl, round(len(excl) * SAMPLE_EXCLUDES)) if excl else []
             second = [p for p in batch if votes["A"][p]["verdict"] != "exclude"] + sample
-            for who in ("B", "C"):
-                if second:
-                    votes[who] = self._screener(s, node, who, second, crit, batch_id, papers)
-            if any(votes[w][p]["verdict"] != "exclude" for w in ("B", "C") if w in votes for p in sample):
+            to_b = [p for p in excl if p not in sample and (papers[p]["seen_level"] == "title" or p in was_included)]
+            votes["B"] = self._screener(s, node, "B", second + to_b, crit, batch_id, papers) \
+                if second or to_b else {}
+            to_c = second + [p for p in to_b if votes["B"][p]["verdict"] != "exclude"]
+            votes["C"] = self._screener(s, node, "C", to_c, crit, batch_id, papers) if to_c else {}
+            if any(votes[w][p]["verdict"] != "exclude" for w in ("B", "C") for p in sample):
                 rest = [p for p in excl if p not in sample]
                 for who in ("B", "C"):
-                    if rest:
-                        votes[who].update(self._screener(s, node, who, rest, crit, batch_id, papers))
+                    more = [p for p in rest if p not in votes[who]]
+                    if more:
+                        votes[who].update(self._screener(s, node, who, more, crit, batch_id, papers))
             for pid in batch:
-                if "B" in votes and pid in votes["B"]:
+                if pid in votes["B"] and pid in votes["C"]:
                     for who in ("B", "C"):
                         self._log_verdict(s, decisions, pid, votes[who][pid], version, who)
                     self._combine(s, decisions, pid, {w: votes[w][pid] for w in ("A", "B", "C")}, version,
                                   out_of_scope)
+                elif pid in votes["B"]:                 # an exclude B also made (title-only or was included)
+                    self._log_verdict(s, decisions, pid, votes["B"][pid], version, "B")
         return decisions
 
     def _log_verdict(self, s, decisions, pid, v, version, who):
@@ -988,7 +1001,8 @@ class Pipeline:
         include in an out-of-scope category is recorded as it is; apply_scope then excludes it. An include or
         unsure takes the category at least two screeners chose (combined_category), so one screener alone
         can't put it out of scope; an exclude keeps its decider's category, which goes with its criterion (the
-        scope criterion needs an out-of-scope one). out_of_scope defaults to the log's rule (scope_now)."""
+        scope criterion needs an out-of-scope one). out_of_scope defaults to what _screen_ids passes: the
+        version's categories, overridden by the log's rule (out_of_scope)."""
         verdicts = {w: v[w]["verdict"] for w in "ABC"}
         final = verdicts["A"] if len(set(verdicts.values())) == 1 else "unsure"
         a = v["A"]
@@ -997,8 +1011,10 @@ class Pipeline:
         if final == "exclude":
             category = decider.get("category_id")
         else:
-            if out_of_scope is None:
-                out_of_scope = {k for k, ok in self.scope_now().items() if not ok}
+            if out_of_scope is None:                   # as _screen_ids builds it: the version, then the log's rule
+                crit = next((c for c in s.get("criteria") or [] if c["version"] == version), None)
+                out_of_scope = self.out_of_scope(crit) if crit else {k for k, ok in self.scope_now().items()
+                                                                     if not ok}
             category = combined_category({w: v[w].get("category_id") for w in "ABC"}, out_of_scope)
         self.add_decision(s, decisions, "node:screen", paper_id=pid, criteria_version=version, actor="combiner",
                           verdict=final, criterion_id=decider.get("criterion_id") if final == "exclude" else None,
@@ -1015,13 +1031,47 @@ class Pipeline:
         partial = [p for p in s.get("partial") or [] if p not in decided and p in s["papers"]]
         if partial and s.get("partial_criteria"):
             only = {**crit, "criteria": [c for c in crit["criteria"] if c["id"] in s["partial_criteria"]]}
-            decisions = self._screen_ids(s, partial, only, decisions, s["papers"], batch_prefix=30)
+            decisions = self._screen_ids(s, partial, only, decisions, s["papers"], batch_prefix=30,
+                                         was_included=partial)
         decided = latest_decisions(decisions, crit["version"])
         todo = [p for p in s["papers"] if p not in decided]
         decisions = self._screen_ids(s, todo, crit, decisions, s["papers"], batch_prefix=1)
         return {"decisions": decisions}
 
     # ---------- resolve ----------
+    def resolver_limits(self, s, crit: dict, prior: dict, decisions: list[dict], seen_before: dict,
+                        v: dict) -> dict:
+        """What code changes in a resolver verdict (§4.2, PR #16 review). The verdict's own fields come back
+        changed, or {} if nothing changes.
+        - Category: resolve keeps the screeners' category (the decision it resolves); with none, its own unless
+          that is out of scope. One resolver can't move a paper out of scope (the two-screener rule).
+        - A scope exclusion: topic scope was the screeners' call, so a resolver exclusion under the scope
+          criterion of a paper the screeners placed in scope is held as unsure.
+        - Two screeners: when at least two voted include (or exclude), resolve may overrule them only on new
+          explicit evidence: a quote from the full record (basis full) that isn't in the text the screeners saw.
+          Otherwise it's a judgement call, held as unsure, and the researcher decides it at G2 with the votes."""
+        out_of_scope = self.out_of_scope(crit)
+        category = prior.get("category_id")
+        if category is None and v.get("category_id") not in out_of_scope:
+            category = v.get("category_id")
+        out = {"category_id": category} if category != v.get("category_id") else {}
+        votes = prior.get("votes") or next((d.get("votes") for d in decisions if d["id"] == prior.get("carried_from")),
+                                           None) or {}
+        tally = list(votes.values())
+        majority = next((x for x in ("include", "exclude") if tally.count(x) >= 2), None)
+        held = None
+        if v["verdict"] == "exclude" and v.get("criterion_id") == self.scope_criterion(crit) \
+                and category not in out_of_scope:
+            held = f"Left for you: resolve would set it out of scope, but the screeners placed it in {category}."
+        elif majority and v["verdict"] not in ("unsure", majority):
+            seen_it = self.verbatim_quote(v["quote"], seen_before, seen_before["seen_level"]) is not None
+            if v["basis"] != "full" or seen_it:
+                held = (f"Left for you: resolve would {v['verdict']}, but two screeners voted {majority} and the "
+                        "full record adds no new evidence.")
+        if held:
+            out.update(verdict="unsure", rationale=held)
+        return out
+
     def resolve(self, s):
         crit, version = self.active(s), s["active_version"]
         papers, decisions, notes = dict(s["papers"]), list(s["decisions"]), list(s["notes"])
@@ -1060,6 +1110,7 @@ class Pipeline:
             verdicts = self._screener(s, "resolve", "A", opened, crit, batch_id, papers)
             for pid, v in verdicts.items():
                 fields = {k: v[k] for k in ("verdict", "criterion_id", "quote", "basis", "category_id", "rationale")}
+                fields.update(self.resolver_limits(s, crit, latest[pid], decisions, s["papers"][pid], fields))
                 self.add_decision(s, decisions, "node:resolve", paper_id=pid, criteria_version=version,
                                   actor="resolver", quote_verified=True, **fields)
             decisions = self.apply_scope(s, decisions, crit, notes)

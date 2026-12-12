@@ -86,12 +86,18 @@ RESOLVE = (
     "didn't settle a criterion. Each paper now shows its full record (seen_level full). " + _SCREEN_INPUT
     + "\n\n" + _SCREEN_FIELDS.format(open="the record leaves open") + "\n\n"
     "How to decide:\n"
-    "- Include if the record shows that the paper meets every include criterion and that no exclude criterion "
-    "applies.\n"
-    "- Exclude if the record shows that the paper fails an include criterion or meets an exclude criterion.\n"
-    "- A criterion with checkable_at full that the record says nothing about counts as met.\n"
-    "- Answer unsure if even the record doesn't settle a criterion. The researcher decides those papers when "
-    "reviewing the paper set, so don't force a verdict.\n" + _SCREEN_RULES + "\n\n" + _SCREEN_CHECKS)
+    "- Exclude only on explicit evidence in the record: the record states something that fails an include "
+    "criterion or meets an exclude criterion. Your quote is that statement, from the abstract (basis full) "
+    "wherever the record has it.\n"
+    "- Include only if the record shows that the paper meets every include criterion it can be checked against "
+    "and that no exclude criterion applies. A criterion with checkable_at full that the record says nothing "
+    "about counts as met.\n"
+    "- Anything else is a judgement call: answer unsure. The researcher decides those papers when reviewing the "
+    "paper set, with the screeners' votes, so don't force a verdict.\n"
+    "- Code holds back, as unsure, any verdict that goes against two screeners unless its quote is from the "
+    "full record and isn't in the title or snippet they saw.\n"
+    "- Topic scope was the screeners' call: don't exclude under the scope criterion, and give the category the "
+    "record supports (code keeps the screeners' category).\n" + _SCREEN_RULES + "\n\n" + _SCREEN_CHECKS)
 
 PROMPTS = {
     "intake": "Classify the researcher's message into every intent it carries (one or more):\n"
