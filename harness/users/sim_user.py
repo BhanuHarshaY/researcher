@@ -37,12 +37,30 @@ from pydantic import BaseModel, ConfigDict, Field, ValidationError
 from ..channel import DONE, User
 from ..config import SIM_USER_MAX_TOKENS
 from ..contracts import GateEdit, GateResponse, response_errors
-from ..llm import LLMSchemaError, LLMStopped, LLMTruncated, RetryPolicy, make_client
+from ..llm import LLMSchemaError, LLMStopped, LLMTruncated, RetryableError, RetryPolicy, make_client
 from ..llm.anthropic_client import AnthropicClient
 from .sim_gate import RULES_PATH as GATE_RULES_PATH
 from .sim_gate import first_sentence, load_rules, rule_errors, sim_ops
 
 GATE_ATTEMPTS = 2      # one retry after a structurally invalid answer, then approve
+FENCE_RE = re.compile(r"^```(?:json)?\s*|\s*```$")
+
+
+def api_errors() -> tuple[type[BaseException], ...]:
+    """Errors a provider's API raises that the retry policy doesn't retry (or that are left after it):
+    a gate call that ends in one is answered by the fallback (reason api_error), not passed to the agent."""
+    out: list[type[BaseException]] = [RetryableError]
+    try:
+        import anthropic
+        out.append(anthropic.APIError)
+    except ImportError:
+        pass
+    try:
+        from google.genai import errors as genai_errors
+        out.append(genai_errors.APIError)
+    except ImportError:
+        pass
+    return tuple(out)
 RESEARCHER = "Researcher (you)"
 CARD = "Assistant (approval card)"
 CARD_ANSWER = "Researcher (you, card answer)"
@@ -220,7 +238,15 @@ class SimUser(User):
 
     def answer_gate(self, gate) -> GateResponse:
         """Answer a gate with the LLM, following the gate rules. Doesn't advance
-        the turn count or the script (SG8)."""
+        the turn count or the script (SG8).
+
+        On anthropic the request carries no schema: Claude's structured output
+        rejects SimGateAnswer's edit union ("The compiled grammar is too large",
+        a 400), so the reply text is parsed with SimGateAnswer here, and the gate
+        rules' reply format says what to write. Gemini and fake keep the schema.
+        A reply that fails either way gets the one retry, then the fallback. An
+        API error the retry policy doesn't clear is also answered by the
+        fallback (reason api_error), so it never breaks the agent's turn."""
         system = self.system + GATE_SYSTEM_SUFFIX.format(rules=self.gate_rules.strip())
         convo = "\n\n".join(f"=== {who} ===\n{text}" for who, text in self.transcript) or "(nothing yet)"
         ops = sim_ops(gate)
@@ -233,9 +259,11 @@ class SimUser(User):
             "Answer the card with the JSON object only.")}]
         errors: list[str] = []
         response = None
+        api_error = None
+        schema = None if self.client.provider == "anthropic" else SimGateAnswer
         for attempt in range(1, GATE_ATTEMPTS + 1):
             try:
-                result = self.client.complete("sim_gate", system, messages, schema=SimGateAnswer)
+                result = self.client.complete("sim_gate", system, messages, schema=schema)
             except (LLMSchemaError, LLMStopped) as e:
                 if getattr(e, "result", None) is not None:
                     self._record_usage(e.result, turn=self.turn)
@@ -243,8 +271,21 @@ class SimUser(User):
                 messages = messages + [{"role": "assistant", "content": getattr(e, "raw_text", "") or "(no answer)"},
                                        {"role": "user", "content": self._retry_note(errors)}]
                 continue
+            except api_errors() as e:              # not retried here: the client's retry policy already ran
+                api_error = f"{type(e).__name__}: {e}"[:1000]
+                break
             self._record_usage(result, turn=self.turn)
-            ans = result.parsed
+            if schema is None:                     # anthropic: the reply text, parsed and checked here
+                try:
+                    ans = SimGateAnswer.model_validate_json(FENCE_RE.sub("", result.text.strip()))
+                except ValidationError as e:
+                    errors = [f"the reply isn't a gate answer in the reply format: {err['loc']}: {err['msg']}"
+                              for err in e.errors()[:3]]
+                    messages = messages + [{"role": "assistant", "content": result.text or "(no answer)"},
+                                           {"role": "user", "content": self._retry_note(errors)}]
+                    continue
+            else:
+                ans = result.parsed
             note = first_sentence(ans.note)
             try:
                 response = GateResponse(gate_id=gate.gate_id, action=ans.action, edits=ans.edits,
@@ -259,7 +300,11 @@ class SimUser(User):
             response = None
             messages = messages + [{"role": "assistant", "content": result.text},
                                    {"role": "user", "content": self._retry_note(errors)}]
-        if response is None:
+        if api_error is not None:
+            self.recorder.event("sim_gate_fallback", gate_id=gate.gate_id, reason="api_error",
+                                attempts=attempt, errors=[api_error])
+            response = GateResponse(gate_id=gate.gate_id, action="approve", responder="sim")
+        elif response is None:
             self.recorder.event("sim_gate_fallback", gate_id=gate.gate_id, reason="invalid",
                                 attempts=GATE_ATTEMPTS, errors=errors)
             response = GateResponse(gate_id=gate.gate_id, action="approve", responder="sim")

@@ -1349,6 +1349,7 @@ to an old one. Until Dec 2, owners may adjust their "owner default" decisions
 | 11 Dec 2026 | Freeze mechanics and a cost guard (below): `python -m harness.freeze` writes `freeze.json`; `run.py` refuses a proposed run on a test case unless the provider is anthropic and the checkout is the valid freeze; `--max-cost-usd`. `config.json` gains `freeze_tag`, `max_cost_usd` and `stopped_by_cost` for proposed runs, and the trajectory a `stopped_by_cost` event | §6 and §3.1 describe the refusal and `freeze_tag`, but neither existed; calibration and final runs need a hard cost stop | Pending team review |
 | 11 Dec 2026 | Drop list and first-map overlap (§7.2): `drop_list_f1` joins `extra_metrics`. The scorer finds the drop question in the script (a question asking which papers were dropped, also under `kind: other`; `followups` in `judgments.json` gains `drop_list`) and, when the question was sent as scripted and answered, makes two more judge calls: the paper set just before the question (`post_change_state`) and the papers the answer says were dropped (`drop_list_extract`). Dropped = included before the change and not just before the question, by trial; an entry the judge can't identify counts as listed but not dropped; `null` with no first map. `summary.json` gains `first_map_overlap` and `first_map_overlap_n`: the mean pairwise Jaccard of the pre-change included sets, leaving out runs with an empty one | Scoring (Phase 1): the case 3 targets in §1 (first-map overlap ≥ 0.6, `drop_list_f1` ≥ 0.9) need both | Pending team review |
 | 11 Dec 2026 | Rescoring with only the new judge steps (§7.1): `harness.metrics.score --batch --only-new` answers every judge call it can from a run's stored `judgments.json`, as replay does, and sends through the batch only the calls of steps added since the run was scored (today the drop list's two). It takes only runs scored without judge errors and writes a run only when no stored answer is missing, so stored labels and the metrics built on them don't change; `cost.json` is rewritten only where the run has one. `--dry-run` lists the requests a batch would carry and sends nothing | Scoring (Phase 1): `drop_list_f1` for the stored case 3 baselines and the dev1 run without re-judging them | Pending team review |
+| 11 Dec 2026 | Sim user gate answers on Claude (below): on anthropic the gate call carries no API schema and the reply text is parsed with `SimGateAnswer` (same retry and fallback); an API error on a gate call becomes a `sim_gate_fallback` with reason `api_error` instead of breaking the agent's turn. Gemini and fake requests are unchanged | The Claude smoke test before calibration: the API rejects `SimGateAnswer`'s schema (400, "The compiled grammar is too large"), which would have broken every sim-mode turn with a gate | Pending team review |
 
 ### 2 Dec 2026: Contracts v1 clarifications
 
@@ -2158,3 +2159,44 @@ run's `config.json` gains no fields.
      a run can end up to one call's cost over it.
    - **Not for the baseline:** it calls the Anthropic SDK itself and stays
      unchanged, so `--max-cost-usd` with `--agent baseline` is refused.
+
+### 11 Dec 2026: Sim user gate answers on Claude
+
+**Status: pending team review** (`fix/sim-gate-anthropic`). This changes how
+the sim user's gate requests are made on anthropic. The gate rules
+(`shared/sim_gate_rules.md`) and the contracts are unchanged.
+
+**What the smoke test found.** Before calibration, one real call per LLM
+node went through our own `AnthropicClient` on Sonnet 5.5, for $0.30 in all.
+- **Every agent node was accepted.** Each validated against its model and
+  ended with `end_turn`. The largest output was 5,384 of 16,000 tokens, from
+  a 25-paper screening batch.
+- **The sim user's gate answer was rejected:** 400, "The compiled grammar is
+  too large, which would cause performance issues". `SimGateAnswer.edits` is
+  a union of 15 edit types (about 10.5k characters of JSON Schema), too large
+  for Claude's structured output; Gemini accepts it. The sim user caught only
+  schema errors and stopped replies, so the 400 reached the agent: every
+  sim-mode turn with a gate would have ended as an `agent_error`.
+
+**The change** (`harness/users/sim_user.py`):
+1. **No API schema on anthropic.** The gate call carries no schema, and the
+   reply text (code fences removed) is parsed with `SimGateAnswer`. The gate
+   rules' "Reply format" section already tells the model to reply with one
+   JSON object and gives every op. A reply that doesn't parse gets the
+   existing retry (`GATE_ATTEMPTS`), then the existing `sim_gate_fallback`
+   with reason `invalid`. The checks after parsing (`GateResponse`,
+   `response_errors`, SG2–SG9) are unchanged. Gemini and fake keep the
+   schema, so their requests don't change.
+2. **API errors.** A provider API error on a gate call that the client's
+   retry policy didn't clear is answered by the fallback (approve) and
+   recorded as a `sim_gate_fallback` with reason `api_error` and the error
+   message. That covers a 4xx, a connection error, and retries used up. It
+   isn't retried again and doesn't break the agent's turn. A cost stop
+   (`CostLimitReached`) is not an API error and still stops the run. These
+   fallbacks stay visible: calibration and the final runs report them with
+   the other `sim_gate_fallback` reasons.
+
+**Checked.** The same captured gate request, sent to Claude with no schema,
+came back as an edit that validates against `SimGateAnswer` and
+`GateResponse`. The baseline's sim user never answers gates, so its requests
+are unchanged; the baseline replay confirms it.
