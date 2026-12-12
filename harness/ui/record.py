@@ -15,6 +15,7 @@ import locale
 import threading
 from pathlib import Path
 
+from harness import scope
 from harness.config import CASES_DIR
 from harness.contracts.base import STATUS_FLAGS
 
@@ -126,25 +127,8 @@ def category_scope(entries) -> dict[str, dict]:
     """Category id -> {"in_scope", "label", "set_by", "seq"}, by the rule the
     agent uses (harness/scope.py, DESIGN.md §2.5, §4.2): a category's scope is
     whichever comes last in the log, the in_scope of the latest approved
-    criteria version, or a later set_scope edit in a paper-set gate response.
-
-    Same code as harness/scope.category_scope; replace with an import of it
-    once that module is on main."""
-    out: dict[str, dict] = {}
-    for e in sorted(entries, key=lambda e: e["seq"]):
-        p = e.get("payload") or {}
-        if e.get("kind") == "criteria_version" and p.get("approved_by"):
-            for k in p.get("categories") or []:
-                out[k["id"]] = {"in_scope": bool(k["in_scope"]), "label": k["label"], "set_by": p["approved_by"],
-                                "seq": e["seq"]}
-        elif e.get("kind") == "gate_response" and str(p.get("gate_id", "")).startswith("gpaper_set"):
-            for edit in p.get("edits") or []:
-                if edit.get("op") == "set_scope" and edit.get("target"):
-                    old = out.get(edit["target"], {})
-                    out[edit["target"]] = {"in_scope": bool((edit.get("value") or {}).get("in_scope")),
-                                           "label": old.get("label", edit["target"]), "set_by": p["gate_id"],
-                                           "seq": e["seq"]}
-    return out
+    criteria version, or a later set_scope edit in a paper-set gate response."""
+    return scope.category_scope(entries)
 
 
 def _approved(entries, version: int) -> list[dict]:

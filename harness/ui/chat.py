@@ -17,7 +17,8 @@ import threading
 
 import streamlit as st
 
-from harness.config import CASES_DIR, MAX_TOOL_CALLS, MAX_USER_TURNS, PROVIDERS, load_models, resolve_models
+from harness.config import (CASES_DIR, MAX_TOOL_CALLS, MAX_USER_TURNS, PROVIDERS, TEST_CASES, load_models,
+                            resolve_models)
 from harness.survey import addendum as study_addendum
 from harness.survey.survey import LIKERT, LIKERT_MAX, LIKERT_MIN, NASA_TLX
 
@@ -67,6 +68,22 @@ def _index(options: list, value, fallback: int = 0) -> int:
 
 
 # ---------- setup ----------
+@st.cache_data(ttl=15, show_spinner=False)
+def _freeze_refusal(case: str, agent: str, provider: str) -> str | None:
+    """Why run_session would refuse this session (the freeze check, DESIGN.md §6), or None. Only a
+    proposed session on a test case is checked; cached briefly, since hashing the frozen files takes
+    a moment and the setup page reruns on every click."""
+    if agent != "proposed" or case not in TEST_CASES:
+        return None
+    from harness import freeze
+    try:
+        freeze.require(provider)
+    except freeze.FreezeError as e:
+        head, _, reasons = str(e).partition(":\n")
+        return head[:1].upper() + head[1:] + ": " + "; ".join(r.strip() for r in reasons.splitlines() if r.strip())
+    return None
+
+
 def _setup(defaults: dict) -> None:
     cfg = load_models()
     st.subheader("Start a session")
@@ -93,6 +110,13 @@ def _setup(defaults: dict) -> None:
         spec = load_case(case)["spec"]
     except Exception as e:  # a bad combination is shown, not raised
         st.error(str(e))
+        return
+    refused = _freeze_refusal(case, agent, provider)
+    if refused:  # run_session would refuse it after Start, with the participant already seated
+        st.error("This session can't start here. " + refused)
+        st.caption("A proposed session on a test case runs only from the frozen checkout on Anthropic "
+                   "(DESIGN.md §6). Check out the freeze tag with nothing else changed, then reload. "
+                   "The baseline and the dev case aren't restricted.")
         return
 
     with st.container(border=True):
