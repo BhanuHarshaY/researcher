@@ -391,6 +391,66 @@ docker compose run --rm -e ANTHROPIC_API_KEY= harness python -m harness.metrics.
   agents' κ no more than 0.1 apart. Open disagreements are listed in
   `<type>/reconcile_template.csv`.
 
+## Comparison tables (DESIGN.md §1, §7)
+
+`harness.metrics.compare` puts our agent next to the baseline, case by case,
+and checks the §1 success targets. It reads the run folders and makes no API
+calls.
+
+```
+docker compose run --rm -e ANTHROPIC_API_KEY= harness python -m harness.metrics.compare --freeze-tag <tag>
+docker compose run --rm -e ANTHROPIC_API_KEY= harness python -m harness.metrics.compare --mode human --since <first study day>
+```
+
+It writes `runs/comparison_<mode>.md` and `runs/comparison_<mode>.json`
+(`--out` for another folder, `--case` for one case).
+
+- **Per case:** every metric for both agents as mean ± SD (n), aggregated as
+  `summarize` does, and the difference (ours minus the baseline, on the
+  means). All runs count (§7.1). A run that failed, was aborted or was stopped
+  by the cost guard has null quality metrics and is listed under the case. A
+  metric that neither agent has in a case is left out.
+- **Without empty replies (OD10):** when the baseline has runs with an empty
+  reply, a second baseline column leaves them out.
+- **Cost:** `cost_usd` is each run's cost as spent. The row "Cost per run,
+  judge at Batch prices" prices every judge call at Batch prices for both
+  agents, the basis of the 2× target (§9). A run that ended without finishing
+  is never scored, so it counts at its agent and sim user cost. A finished run
+  that isn't scored yet is left out, with a warning.
+- **Freezes:** `--freeze-tag` keeps only our agent's runs from that freeze.
+  Without it, runs from more than one freeze give a warning.
+- **Human mode:** the same tables, no targets. `--since` (both agents) leaves
+  out older runs, such as case 3's video recording run (OD19).
+- **Chat + gates (OD9):** once the sensitivity check has written
+  `sensitivity.json` in our run folders, a column "Ours, chat + gates (OD9)"
+  appears next to ours, in the case tables and the targets table. It covers only
+  what the judge decides, and — marks the rest. The chat-only result stays the
+  primary one, and the difference column uses it. A warning says when only some
+  of our runs have the file.
+- **Success targets (sim mode):** each §1 target with both agents' values,
+  marked met, **no** or n/a.
+  - A share stands in for "k/5", so a case with fewer runs still compares.
+  - The relative targets use the baseline's mean: `post_change_recall` at
+    least the baseline's; `recall_gold` and `claim_support_rate` no more than
+    0.05 below it; cost at most 2× it. "≤ ~8" gate rounds is read as ≤ 8.
+  - Case 2's "Dawes 1989 in the final section" is read from the case files:
+    every `key_ids` paper that the corpus hides from search, found in the
+    judge's final included set (with `report_of`, as `bd_missed_key_paper`
+    uses it).
+- **Model caveat (OD1):** case 1 and 2 headings and targets are marked †, with
+  the caveat under the tables.
+
+On the stored baselines it reproduces the §1 baseline column:
+- case 1: `bd_opaque_screening` 5 of 5 and `bd_status_ignored` 2 of 5;
+- case 2: Dawes 0 of 5 and `bd_misattribution` 2 of 5;
+- empty replies in 3 of 15 runs;
+- case 3: first-map overlap 0.419 and `post_change_recall` 0.70.
+
+Two values §1 doesn't list:
+- The stored case 3 baselines score `drop_list_f1` 0.927 (4 runs), where §1
+  says "not measured".
+- Their cost per run at Batch judge prices is $0.89, so case 3's 2× target is
+  about $1.78 per run.
 ## Cost dashboard (DESIGN.md §9)
 
 `harness.metrics.cost_dashboard` tracks spending against the two budgets
