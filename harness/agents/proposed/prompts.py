@@ -141,9 +141,30 @@ PROMPTS = {
                       "section ids of sections you keep and number new ones after the highest (S<n>). If the "
                       "request doesn't change the structure, return the current outline unchanged.",
     "draft": "Write this section from the linked text only. Each sentence cites its papers inline as [id] and "
-             "links the evidence it uses (a passage id, or 'snippet').",
-    "claim_check": "Check each claim against its linked text and its neighbours' text: supported, unsupported "
-                   "or misattributed (with the paper it belongs to).",
+             "links the evidence it uses (a passage id, or 'snippet'). Claim ids are the section_id, then -c and a "
+             "number: S1-c1, S1-c2, ... for section S1.",
+    "claim_check": "Check each claim of a literature-review draft against the text it cites. Each claim in "
+                   "claims has an id, a sentence, its cited_ids and linked: the text of the cited papers the "
+                   "sentence was written from. papers gives each cited paper's full seen text. neighbours lists "
+                   "papers easily confused with a cited paper (same first author, similar topic, or another "
+                   "version of the same study), with their text and why. Return every claim, each with all of "
+                   "these fields:\n"
+                   "- id: the claim's id, unchanged.\n"
+                   "- check.verdict: supported if the cited paper's text says what the sentence says about it; "
+                   "misattributed if the finding is not in the cited paper's text but is in a neighbour's text; "
+                   "unsupported if the cited text doesn't say it (other numbers, other direction, overstated or "
+                   "absent) and no neighbour does either; not_a_claim if the sentence states no finding.\n"
+                   "- check.correct_id: for misattributed, the id of the neighbour the finding belongs to; "
+                   "otherwise null.\n"
+                   "- check.compared_with: the ids of the neighbours whose text you compared ([] if none).\n"
+                   "- check.rationale: one short sentence on what decided the verdict.\n"
+                   "- outcome: kept for supported or not_a_claim. For misattributed or unsupported: rewritten if "
+                   "the cited paper's own text supports a corrected sentence (for misattributed, that paper's own "
+                   "finding; for unsupported, what its linked text does say), otherwise removed.\n"
+                   "- rewrite: null unless the outcome is rewritten. Then: a sentence that cites inline as [id] "
+                   "only papers the claim already cites, cited_ids listing exactly the ids cited in the sentence, "
+                   "and evidence giving for each cited id its paper_id and the pid of the passage used (a passage "
+                   "id from papers, or snippet). Use only the text given.",
     "answer_from_log": "Answer the researcher's question from the facts given, which come from the screening "
                        "log. Say what each decision was based on. Add no facts. If a fact says a paper hadn't been "
                        "seen before and was found and screened just now, say exactly that. When the facts compare "

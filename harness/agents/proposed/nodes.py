@@ -33,11 +33,12 @@ from harness.contracts.base import STATUS_FLAGS
 from harness.contracts.log import BudgetEvent, ErrorInfo, Message
 from harness.contracts.base import word_count
 from harness.contracts.models import (
-    LEVEL_RANK, QUOTE_MAX_WORDS, RATIONALE_MAX_WORDS, ScreenerVerdict, cited_outside_set,
+    LEVEL_RANK, QUOTE_MAX_WORDS, RATIONALE_MAX_WORDS, Claim, ClaimCheckResult, ScreenerVerdict, SectionClaim,
 )
 from harness.contracts.modules import ScreeningOutput
 from harness.llm import LLMSchemaError, LLMStopped
 from harness.tools.budgeted import BudgetExhausted
+from harness.tools.mock_search import BM25
 
 from .gates import (
     CRITERION_OPS, MAX_GATES_PER_TURN, MAX_ROUNDS, OUTLINE_OPS, add_paper_gate,
@@ -45,10 +46,16 @@ from .gates import (
 )
 from .prompts import PROMPTS
 from .quotes import find_quote, first_words
-from .schemas import AnswerText, CriteriaDraft, IntakeOutput, OutlineDraft, QueryDraft, QueryPlan
+from .schemas import (
+    AnswerText, CheckedClaim, ClaimCheckReply, CriteriaDraft, IntakeOutput, OutlineDraft, QueryDraft, QueryPlan,
+)
 
 BATCH_SIZE = 25
 SAMPLE_EXCLUDES = 0.2
+CLAIM_BATCH = 10           # §4.4: claims per claim-check call
+SIMILAR_NEIGHBOURS = 2     # §4.4: the most similar papers in the approved set (BM25 over title and abstract)
+SAME_AUTHOR_NEIGHBOURS = 3 # papers with the same first author shown per cited paper (nearest ids first)
+NEIGHBOUR_PASSAGES = 4     # seen-text passages shown per neighbour
 STEP_ACTOR = {"search": "code:retrieve", "chase": "code:chase", "full_record": "code:resolve",
               "status": "code:status"}
 NOTICE_RE = re.compile(r"\b(retraction|retracted|withdrawal|withdrawn|expression of concern)\b", re.I)
@@ -1458,7 +1465,62 @@ class Pipeline:
         snip = paper["seen_text"].get("snippet")
         return [{"pid": "snippet", "text": snip}] if snip else []
 
+    @staticmethod
+    def seen_text(paper: dict | None) -> dict[str, str]:
+        """The paper's seen text by evidence id: its passages, and its search snippet as 'snippet'."""
+        if not paper:
+            return {}
+        out = {p["pid"]: p["text"] for p in paper["seen_text"].get("passages") or []}
+        if paper["seen_text"].get("snippet"):
+            out["snippet"] = paper["seen_text"]["snippet"]
+        return out
+
+    def claim_problems(self, c: Claim, approved: set[str], papers: dict) -> list[str]:
+        """Draft checks the Claim contract doesn't make (it already requires inline [id] citations to match
+        cited_ids, linked evidence for every cited paper, and each passage to belong to its paper): cited ids
+        must be in the approved set, and every evidence id must be that paper's seen text."""
+        errs = []
+        outside = sorted(set(c.cited_ids) - approved)
+        if outside:
+            errs.append(f"{c.id}: cites papers outside the approved set: {outside}")
+        for ev in c.evidence:
+            if ev.pid not in self.seen_text(papers.get(ev.paper_id)):
+                errs.append(f"{c.id}: evidence {ev.pid} isn't seen text of {ev.paper_id}")
+        return errs
+
+    def with_linked_text(self, c: dict, papers: dict) -> dict:
+        """The claim with each evidence item's text filled from the paper's seen text (code, not the model)."""
+        return {**c, "evidence": [{**e, "text": self.seen_text(papers.get(e["paper_id"])).get(e["pid"])}
+                                  for e in c["evidence"]]}
+
+    def _reply_items(self, s, node, messages, schema, item_model):
+        """One call whose reply holds a list "claims": (valid items, reply text, {item id or "*": problem}). A
+        reply that fails the schema is read as plain JSON and each item validated on its own, so the valid ones
+        are kept (as the screeners' verdicts are)."""
+        parsed, text, errors = self._complete(s, node, messages, schema)
+        if parsed is not None and not errors:
+            return list(parsed.claims), text, {}
+        try:
+            raw = json.loads(re.sub(r"^```(?:json)?\s*|\s*```$", "", (text or "").strip()))
+            items = raw["claims"] if isinstance(raw, dict) and isinstance(raw.get("claims"), list) else None
+        except (ValueError, TypeError):
+            items = None
+        if items is None:
+            return [], text, {"*": errors[0] if errors else "the reply isn't valid JSON"}
+        out, errs = [], {}
+        for d in items:
+            if not isinstance(d, dict):
+                continue
+            try:
+                out.append(item_model.model_validate(d))
+            except ValidationError as e:
+                errs[str(d.get("id"))] = f"{d.get('id')}: {e.errors()[0]['msg']}"
+        return out, text, errs
+
     def draft(self, s):
+        """Each section from its papers' seen text. Claim by claim: a claim that fails the contract or the code
+        checks (claim_problems) is rejected; the valid ones are kept and only the rejected ones are asked for
+        again, once. A section with no valid claim after that gets the minimal fallback."""
         if not s["paper_sets"] or not s["outlines"]:
             return {"claims_draft": []}
         outline, approved = s["outlines"][-1], set(s["paper_sets"][-1]["included"])
@@ -1467,76 +1529,241 @@ class Pipeline:
             ids = [p for p in sec["papers"] if p in approved]
             if not ids:
                 continue
+            sid = sec["section_id"]
             papers = [{"id": p, "title": s["papers"][p]["title"], "year": s["papers"][p].get("year"),
                        "evidence": [e for e in self._evidence(s["papers"][p]) if e["pid"] != "snippet"],
                        "snippet": s["papers"][p]["seen_text"].get("snippet")} for p in ids]
-
-            def check(out, sec=sec):
-                if out.section_id != sec["section_id"]:
-                    return ["wrong section_id"]
-                full = out.full_claims()
-                errs = [f"cites papers outside the approved set: {cited_outside_set(full, approved)}"] \
-                    if cited_outside_set(full, approved) else []
-                for c in full:
-                    for ev in c.evidence:
-                        valid = {e["pid"] for e in self._evidence(s["papers"].get(ev.paper_id, {"seen_text": {}}))} \
-                            if ev.paper_id in s["papers"] else set()
-                        if ev.pid not in valid:
-                            errs.append(f"{c.id}: evidence {ev.pid} isn't linked text of {ev.paper_id}")
-                return errs
-
-            def fallback(sec=sec, ids=ids):
-                out = []
+            messages = self.first_message({"section_id": sid, "title": sec["title"], "papers": papers})
+            good: dict[str, dict] = {}
+            rejected: dict[str, str] = {}
+            for attempt in (1, 2):
+                items, text, errs = self._reply_items(s, "draft", messages, ClaimCheckOutput, SectionClaim)
+                for it in items:
+                    if it.section_id not in (None, sid) or not it.id.startswith(f"{sid}-"):
+                        errs[it.id] = f"{it.id}: not a claim id of section {sid}"
+                        continue
+                    if it.id in good:
+                        errs[it.id] = f"{it.id}: duplicate claim id"
+                        continue
+                    try:
+                        c = Claim.model_validate({**it.model_dump(), "section_id": sid, "check": None,
+                                                  "outcome": None, "revision": 0, "note": None})
+                    except ValidationError as e:
+                        errs[it.id] = f"{it.id}: {e.errors()[0]['msg']}"
+                        continue
+                    problems = self.claim_problems(c, approved, s["papers"])
+                    if problems:
+                        errs[it.id] = "; ".join(problems)
+                    else:
+                        good[it.id] = self.with_linked_text(c.model_dump(mode="json"), s["papers"])
+                if attempt == 1:
+                    rejected = {k: e for k, e in errs.items() if k not in good}
+                else:   # what's still missing: the retry's own rejects, and first-try claims of this section it
+                    # didn't send (a first-try id outside the section's format, such as "c1", can't be missing)
+                    rejected = {k: e for k, e in {**rejected, **errs}.items() if k not in good
+                                and (k in errs or re.fullmatch(rf"{sid}-c\d+", k))}
+                if not rejected:
+                    break
+                if attempt == 1:
+                    messages = messages + [
+                        {"role": "assistant", "content": text or "(no valid output)"},
+                        {"role": "user", "content": "These claims aren't valid: " + "; ".join(list(rejected.values())[:8])
+                         + f". Reply with section_id {sid} and only corrected versions of these claims (or none); "
+                         "the valid claims are kept."}]
+            if rejected:
+                self.fallback_logged(s, "draft", [f"{sid}: rejected: " + e for e in rejected.values()])
+            if not good:
                 for k, p in enumerate(ids, 1):
                     ev = self._evidence(s["papers"][p])
-                    out.append({"id": f"{sec['section_id']}-c{k}", "sentence":
-                                f"{plain(s['papers'][p]['title'])} ({s['papers'][p].get('year')}) [{p}].",
-                                "cited_ids": [p], "evidence": [{"paper_id": p, "pid": ev[0]["pid"] if ev else "snippet"}]})
-                return ClaimCheckOutput(section_id=sec["section_id"], claims=out)
-            out = self.ask(s, "draft", {"section_id": sec["section_id"], "title": sec["title"], "papers": papers},
-                           ClaimCheckOutput, check=check, fallback=fallback)
-            claims += [c.model_dump(mode="json") for c in out.full_claims()]
+                    good[f"{sid}-c{k}"] = self.with_linked_text(Claim(
+                        id=f"{sid}-c{k}", section_id=sid,
+                        sentence=f"{plain(s['papers'][p]['title'])} ({s['papers'][p].get('year')}) [{p}].",
+                        cited_ids=[p], evidence=[{"paper_id": p, "pid": ev[0]["pid"] if ev else "snippet"}],
+                    ).model_dump(mode="json"), s["papers"])
+            claims += sorted(good.values(), key=lambda c: int(c["id"].split("-c")[1]))
         return {"claims_draft": claims}
 
     # ---------- claim_check ----------
     def claim_check(self, s):
-        notes, final = list(s["notes"]), []
-        by_sec: dict[str, list[dict]] = {}
-        for c in s.get("claims_draft") or []:
+        """§4.4: batches of at most 10 claims. Each claim is shown with its linked text, its cited papers' seen
+        text (for a rewrite) and the confusable neighbours of each cited paper (code: _neighbours). The reply is
+        validated claim by claim; valid checks are kept and only claims without one are asked again, once. A
+        claim still unchecked is kept as drafted and counted as unchecked. Outcomes: supported or not_a_claim are
+        kept; misattributed or unsupported are rewritten (one round, the same code checks as a draft) or
+        removed."""
+        drafted = s.get("claims_draft") or []
+        counts = {"drafted": len(drafted), "checked": 0, "kept": 0, "rewritten": 0, "removed": 0, "unchecked": 0}
+        if not drafted or not s["paper_sets"]:
+            return {"claims": drafted, "claim_counts": counts}
+        approved = set(s["paper_sets"][-1]["included"])
+        similar = self._similar_index(s, approved)
+        neighbours: dict[str, list[dict]] = {}
+        final = []
+        batches, by_sec = [], {}
+        for c in drafted:
             by_sec.setdefault(c["section_id"], []).append(c)
         for sid, claims in by_sec.items():
-            linked = {p: self._evidence(s["papers"][p]) for c in claims for p in c["cited_ids"]}
-            neighbours = {p: self._neighbours(s, p) for p in linked}
+            for k in range(0, len(claims), CLAIM_BATCH):
+                batches.append((sid, k // CLAIM_BATCH + 1, claims[k:k + CLAIM_BATCH]))
+        for sid, n, batch in batches:
+            cited = list(dict.fromkeys(p for c in batch for p in c["cited_ids"]))
+            for p in cited:
+                if p not in neighbours:
+                    neighbours[p] = self._neighbours(s, p, approved, similar)
+            checks = self._check_batch(s, f"t{s['turn']}-{sid}-{n}", batch, cited, neighbours)
+            for c in batch:
+                r = checks.get(c["id"])
+                if r is None:
+                    counts["unchecked"] += 1
+                    claim = Claim.model_validate({**c, "check": None, "outcome": None,
+                                                  "note": "unchecked: no valid check after one retry; kept as drafted"})
+                    self.L(s, "claim", "node:claim_check", claim)
+                    final.append(claim.model_dump(mode="json"))
+                    continue
+                counts["checked"] += 1
+                shown = set(c["cited_ids"]) | {x["neighbour_id"] for p in c["cited_ids"] for x in neighbours[p]}
+                check = ClaimCheckResult(verdict=r.check.verdict, correct_id=r.check.correct_id,
+                                         compared_with=[x for x in dict.fromkeys(r.check.compared_with) if x in shown],
+                                         rationale=r.check.rationale)
+                base = {**c, "check": check.model_dump(mode="json")}
+                if r.outcome == "kept":
+                    claim = Claim.model_validate({**base, "outcome": "kept"})
+                elif r.outcome == "rewritten":
+                    claim, problem = self._rewritten(s, base, r, approved)
+                    if claim is None:
+                        claim = Claim.model_validate({**base, "outcome": "removed",
+                                                      "note": words(f"rewrite rejected: {problem}", 60)})
+                else:
+                    claim = Claim.model_validate({**base, "outcome": "removed"})
+                counts[claim.outcome] += 1
+                self.L(s, "claim", "node:claim_check", claim)
+                if claim.outcome != "removed":
+                    final.append(claim.model_dump(mode="json"))
+        return {"claims": final, "claim_counts": counts}
 
-            def check(out, claims=claims):
-                ids = [c.id for c in out.claims]
-                errs = [] if sorted(ids) == sorted(c["id"] for c in claims) else ["claim ids don't match the draft"]
-                return errs + [f"{c.id}: no check" for c in out.claims if c.check is None or c.outcome is None]
-            out = self.ask(s, "claim_check", {"section_id": sid, "claims": claims, "linked": linked,
-                                              "neighbours": neighbours}, ClaimCheckOutput, check=check)
-            if out is None:
-                notes.append(f"Claims in {sid} weren't checked.")
-                final += claims
-                continue
-            for c in out.full_claims():
-                self.L(s, "claim", "node:claim_check", c)
-                if c.outcome != "removed" and c.check.verdict in ("supported", "not_a_claim"):
-                    final.append(c.model_dump(mode="json"))
-        return {"claims": final, "notes": notes}
+    def _rewritten(self, s, base: dict, r: CheckedClaim, approved: set[str]):
+        """The checker's rewrite as a claim (revision 1, outcome rewritten), or (None, problem). It must pass the
+        same checks as a drafted claim, and cite only papers the original claim cited (a misattributed claim is
+        rewritten with the cited paper's own finding, an unsupported one from its evidence)."""
+        rw = r.rewrite
+        try:
+            claim = Claim.model_validate({**base, "sentence": rw.sentence, "cited_ids": rw.cited_ids,
+                                          "evidence": [e.model_dump(mode="json") for e in rw.evidence],
+                                          "revision": 1, "outcome": "rewritten",
+                                          "note": words(f"rewritten from: {base['sentence']}", 60)})
+        except ValidationError as e:
+            return None, e.errors()[0]["msg"]
+        problems = self.claim_problems(claim, approved, s["papers"])
+        extra = sorted(set(claim.cited_ids) - set(base["cited_ids"]))
+        if extra:
+            problems.append(f"cites papers the original claim didn't: {extra}")
+        if problems:
+            return None, "; ".join(problems)
+        return Claim.model_validate(self.with_linked_text(claim.model_dump(mode="json"), s["papers"])), None
 
-    def _neighbours(self, s, pid) -> list[dict]:
-        """Confusable neighbours, by code (skeleton: same first author, or similar titles)."""
-        me = s["papers"][pid]
+    def _check_batch(self, s, batch_id, batch, cited, neighbours) -> dict[str, CheckedClaim]:
+        """One claim-check batch: {claim id: valid check}. Paper by paper like the screeners: the valid checks
+        are kept, and one retry asks only for the claims without one."""
+        papers = s["papers"]
+        data = {"batch_id": batch_id,
+                "claims": [{"id": c["id"], "sentence": c["sentence"], "cited_ids": c["cited_ids"],
+                            "linked": [{"paper_id": e["paper_id"], "pid": e["pid"],
+                                        "text": self.seen_text(papers.get(e["paper_id"])).get(e["pid"])}
+                                       for e in c["evidence"]]} for c in batch],
+                "papers": {p: {"title": papers[p]["title"], "text": [{"pid": k, "text": v} for k, v in
+                                                                    self.seen_text(papers[p]).items()]}
+                           for p in cited},
+                "neighbours": [x for p in cited for x in neighbours[p]]}
+        by_id = {c["id"]: c for c in batch}
+
+        def problems(it: CheckedClaim) -> str | None:
+            c = by_id[it.id]
+            v, cid = it.check.verdict, it.check.correct_id
+            near = {x["neighbour_id"] for p in c["cited_ids"] for x in neighbours[p]}
+            if v == "misattributed" and cid is None:
+                return f"{it.id}: a misattributed claim needs correct_id"
+            if v != "misattributed" and cid is not None:
+                return f"{it.id}: correct_id is set only for a misattributed claim"
+            if v == "misattributed" and cid in c["cited_ids"]:
+                return f"{it.id}: correct_id {cid} is already cited by this claim"
+            if v == "misattributed" and cid not in near:
+                return (f"{it.id}: correct_id {cid} isn't a neighbour shown for this claim "
+                        f"({', '.join(sorted(near)) or 'none'})")
+            if v in ("supported", "not_a_claim") and it.outcome != "kept":
+                return f"{it.id}: a {v} claim's outcome is kept"
+            if v in ("unsupported", "misattributed") and it.outcome == "kept":
+                return f"{it.id}: a {v} claim is rewritten or removed, never kept"
+            if it.outcome == "rewritten" and it.rewrite is None:
+                return f"{it.id}: outcome rewritten needs the rewrite"
+            return None
+
+        messages, good, want, last = self.first_message(data), {}, [c["id"] for c in batch], {}
+        for attempt in (1, 2):
+            items, text, errs = self._reply_items(s, "claim_check", messages, ClaimCheckReply, CheckedClaim)
+            for it in items:
+                if it.id not in want or it.id in good:
+                    continue
+                problem = problems(it)
+                if problem:
+                    errs[it.id] = problem
+                else:
+                    good[it.id] = it
+                    errs.pop(it.id, None)
+            want = [i for i in want if i not in good]
+            last = {i: errs.get(i, f"{i}: no check") for i in want}
+            if not want:
+                return good
+            if attempt == 1:
+                star = [errs["*"]] if "*" in errs else []
+                messages = messages + [
+                    {"role": "assistant", "content": text or "(no valid output)"},
+                    {"role": "user", "content": "These claims have no valid check: " + "; ".join(
+                        (star + list(last.values()))[:10]) + ". Reply again with checks for only these claims: "
+                     + ", ".join(want) + "."}]
+        self.fallback_logged(s, "claim_check", [f"{batch_id}: " + e for e in last.values()])
+        return good
+
+    def _similar_index(self, s, approved: set[str]) -> BM25:
+        """BM25 over the approved papers' title and abstract (or snippet when no abstract was seen)."""
+        def text(p):
+            seen = s["papers"][p]["seen_text"]
+            return f"{s['papers'][p]['title']} {seen.get('abstract') or seen.get('snippet') or ''}"
+        return BM25({p: text(p) for p in approved if p in s["papers"]})
+
+    def _neighbours(self, s, pid, approved: set[str], similar: BM25) -> list[dict]:
+        """Confusable neighbours of a cited paper, by code (§4.4), never from case files: papers with the same
+        first author (from the records seen), the 2 most similar papers in the approved set (BM25 over title and
+        abstract or snippet), and preprint-journal pairs from the status check in either direction, including
+        excluded versions and pairs whose authors weren't compared yet. Each comes with its seen text."""
+        papers = s["papers"]
+        me = papers[pid]
+        why: dict[str, list[str]] = {}
+        key = first_author_key(me.get("authors"))
+        if key:
+            same = [o for o in sorted(papers) if o != pid and first_author_key(papers[o].get("authors")) == key]
+            for o in same[:SAME_AUTHOR_NEIGHBOURS]:
+                why.setdefault(o, []).append("same first author")
+        seen = me["seen_text"]
+        query = f"{me['title']} {seen.get('abstract') or seen.get('snippet') or ''}"
+        ranked = [p for _, p in similar.rank(query) if p != pid][:SIMILAR_NEIGHBOURS] if pid in approved else []
+        for o in ranked:
+            why.setdefault(o, []).append("similar title and abstract in the approved set")
+        pairs = [(p, st["evidence_id"]) for p, st in s["status"].items()
+                 if st.get("result") == "superseded" and st.get("evidence_id")]
+        pairs += [(p, j) for p, j in (s.get("preprint_pending") or {}).items()]
+        for pre, journal in pairs:
+            if pid == journal and pre != pid:
+                why.setdefault(pre, []).append("preprint version of this paper")
+            elif pid == pre and journal != pid:
+                why.setdefault(journal, []).append("journal version of this preprint")
         out = []
-        for oid, o in s["papers"].items():
-            if oid == pid:
+        for o, reasons in why.items():
+            if o not in papers:
                 continue
-            same_author = me["authors"] and o["authors"] and me["authors"][0] == o["authors"][0]
-            t1, t2 = tokens(me["title"]), tokens(o["title"])
-            similar = t1 and t2 and len(t1 & t2) / len(t1 | t2) >= 0.5
-            if same_author or similar:
-                out.append({"id": oid, "text": self._evidence(o)[:1]})
-        return out[:3]
+            text = [{"pid": k, "text": v} for k, v in self.seen_text(papers[o]).items()][:NEIGHBOUR_PASSAGES]
+            out.append({"paper_id": pid, "neighbour_id": o, "why": "; ".join(reasons), "title": papers[o]["title"],
+                        "neighbour_text": text})
+        return out
 
     # ---------- answer_from_log ----------
     def _decision_fact(self, pid: str, d: dict, texts: dict, version: int) -> str:
@@ -1749,25 +1976,48 @@ class Pipeline:
                 parts.append(f"## {sec['title']}\n" + " ".join(claims[sec["section_id"]]))
         cov = s.get("coverage") or {}
         if cov:
-            q = cov.get("queries", [])
-            st = cov.get("status", {})
-            searches = ", ".join("{} ({} of {})".format(x["id"], x["returned"], x["total_matches"]) for x in q)
-            truncated = [x["id"] for x in q if x["truncated"]]
-
-            def ids(key):
-                return ": " + ", ".join(f"[{p}]" for p in st[key]) if st.get(key) else ""
-            parts.append("## Methods and coverage\n"
-                         f"Searches: {searches or 'none'}"
-                         + (f"; truncated (more matches than returned): {', '.join(truncated)}. " if truncated
-                            else "; none truncated. ")
-                         + f"Papers seen: {cov['seen']['full']} full records, {cov['seen']['snippet']} snippets, "
-                         f"{cov['seen']['title']} titles only. Status: {len(st.get('checked', []))} checked one by one; "
-                         f"{len(st.get('sweep_only', []))} covered only by the notice sweep{ids('sweep_only')}; "
-                         f"{len(st.get('unchecked', []))} unchecked{ids('unchecked')}."
-                         + (" Frequently cited but not included: " + ", ".join(
-                             f"[{f['paper_id']}]" for f in cov["frequently_cited_not_included"]) + "."
-                            if cov.get("frequently_cited_not_included") else ""))
+            parts.append(self.methods_appendix(s, cov))
         return "\n\n".join(parts)
+
+    def methods_appendix(self, s, cov: dict) -> str:
+        """§4.4's "Methods and coverage": the queries (and which were truncated), counts (papers seen, screening
+        verdicts, the paper set), status coverage, unchecked items (status and claims), frequently cited papers
+        that weren't included, and the claim checker's counts."""
+        q = cov.get("queries", [])
+        st = cov.get("status", {})
+        searches = ", ".join("{} ({} of {})".format(x["id"], x["returned"], x["total_matches"]) for x in q)
+        truncated = [x["id"] for x in q if x["truncated"]]
+
+        def ids(key):
+            return ": " + ", ".join(f"[{p}]" for p in st[key]) if st.get(key) else ""
+        lines = ["- Searches: " + (searches or "none")
+                 + (f"; truncated (more matches than returned): {', '.join(truncated)}." if truncated
+                    else "; none truncated.")]
+        seen = cov["seen"]
+        lines.append(f"- Papers seen: {seen['full']} full records, {seen['snippet']} snippets, {seen['title']} "
+                     "titles only.")
+        by_v = (cov.get("screening") or {}).get("by_verdict") or {}
+        if by_v:
+            lines.append(f"- Screening (criteria v{s.get('active_version')}): " + ", ".join(
+                f"{by_v.get(v, 0)} {name}" for v, name in (("include", "included"), ("exclude", "excluded"),
+                                                            ("unsure", "unsure"))) + ".")
+        if s["paper_sets"]:
+            ps = s["paper_sets"][-1]
+            lines.append(f"- Paper set v{ps['version']}: {len(ps['included'])} included, {len(ps['unsure'])} left "
+                         f"unsure, {ps['excluded_count']} excluded.")
+        lines.append(f"- Status: {len(st.get('checked', []))} checked one by one; {len(st.get('sweep_only', []))} "
+                     f"covered only by the notice sweep{ids('sweep_only')}; {len(st.get('unchecked', []))} "
+                     f"unchecked{ids('unchecked')}; {len(st.get('flags', []))} flagged{ids('flags')}.")
+        n = s.get("claim_counts")
+        if n:
+            lines.append(f"- Claim checks: {n['drafted']} claims drafted; {n['checked']} checked against their "
+                         f"linked text and confusable neighbours ({n['kept']} kept, {n['rewritten']} rewritten, "
+                         f"{n['removed']} removed); {n['unchecked']} unchecked (kept as drafted, not verified).")
+        freq = cov.get("frequently_cited_not_included") or []
+        lines.append("- Frequently cited by included papers but not included: " + (", ".join(
+            f"[{f['paper_id']}] ({f['cited_by_included']} citing, {f['verdict'].replace('_', ' ')})" for f in freq)
+            if freq else "none") + ".")
+        return "## Methods and coverage\n" + "\n".join(lines)
 
     def template_reply(self, s, why: str = "") -> str:
         """The code reply when nothing else is available. Never empty."""

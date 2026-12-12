@@ -130,9 +130,9 @@ def draft(req):
 
 def claim_check(req):
     p = payload(req)
-    claims = [{**c, "check": {"verdict": "supported", "correct_id": None, "compared_with": [],
-                              "rationale": "Fake check."}, "outcome": "kept"} for c in p["claims"]]
-    return {"section_id": p["section_id"], "claims": claims}
+    return {"claims": [{"id": c["id"], "check": {"verdict": "supported", "correct_id": None, "compared_with": [],
+                                                 "rationale": "Fake check."}, "outcome": "kept", "rewrite": None}
+                       for c in p["claims"]]}
 
 
 def answer_from_log(req):
