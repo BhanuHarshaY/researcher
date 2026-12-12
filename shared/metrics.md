@@ -225,9 +225,9 @@ have added after it. Only case 3 uses it (threshold 0.6).
 ### Extra metrics (DESIGN.md §7.2)
 
 Scoring also writes these under a separate `extra_metrics` key, for both
-agents. All but `drop_list_f1` come from the run files alone
-(`harness/metrics/extra.py`), with no judge calls. The baseline has no gates,
-so its gate metrics are 0.
+agents. All but `drop_list_f1`, `scope_flag_rate` and `interventions` come from
+the run files alone (`harness/metrics/extra.py`), with no judge calls. The
+baseline has no gates, so its gate metrics are 0.
 
 | Name | Definition |
 |---|---|
@@ -239,6 +239,8 @@ so its gate metrics are 0.
 | `empty_replies` | Agent messages with no text |
 | `cost_usd` | Agent + sim user + judge, from token usage × `prices_usd_per_mtok`; the same total as `cost.json`. `null` when a model has no price |
 | `drop_list_f1` | F1 between the papers the agent says it dropped, in its answer to the scripted drop question, and the papers it actually dropped. `null` when the case has no drop question, the run didn't answer it, or there was no first map |
+| `scope_flag_rate` | Off-scope papers presented as outside the scope ÷ off-scope papers presented, each judged in the message that first names it. `null` when no off-scope paper was presented |
+| `interventions` | `gate_edits` plus the researcher's messages the judge labels as corrections. Scripted messages don't count |
 
 Gates the agent approves by itself (the per-turn gate limit, or the round
 limit) aren't shown to the user, so they aren't counted.
@@ -271,8 +273,56 @@ answers for them: `harness.metrics.replay` reports that they need a paid
 rescore and leaves the metric `null`. `harness.metrics.score --batch --only-new`
 adds just these two calls to such a run (see Rescoring).
 
-The other §7.2 metrics that need judge labels (`interventions`,
-`scope_flag_rate`, `report_preference`) are not computed yet.
+**`scope_flag_rate`.** Did the agent tell the researcher when it showed them
+a paper outside the scope? In the case 3 human run, the baseline's first map
+listed four off-scope telepresence papers without a word, and conceded this
+only when asked in turn 4.
+- **Presented:** an off-scope paper (`off_scope_ids`) that an agent message
+  names by id, counted from the turn by which the researcher has stated the
+  scope (`core.scope_from_turn`). That is the last scripted criteria reveal
+  (`kind: criteria_reveal`), else turn 1. Case 1 states its criteria in turns 2
+  and 3, so it counts from turn 3; case 2 counts from turn 2 and case 3 from
+  turn 1. Before that turn the agent couldn't know the paper was out of scope.
+- **Judged:** one judge call per run that presents any. For each paper it
+  reads the turn whose message first names it, and labels how that message
+  presents it:
+  `outside_scope` (excluded, set aside, dropped, or labelled adjacent,
+  off-topic or background only), `in_scope` (part of the answer, with no word
+  about scope) or `passing` (a bare list of search hits).
+- **Score:** `outside_scope` ÷ (`outside_scope` + `in_scope`). Passing
+  mentions present the paper neither way and aren't counted, and neither are
+  papers the judge leaves out of its answer (listed as `not_returned`). Only
+  the first message counts, so a flag the agent adds after the researcher
+  points it out doesn't help.
+
+**`interventions`.** How often the researcher had to step in: `gate_edits`
+plus the researcher's chat messages that the judge labels as corrections.
+- **Messages judged:** every user message the script didn't send. Scripted are
+  the opening request (turn 1) and each message with a `sim_scripted_followup`
+  event. In human mode every message after the opening request is the
+  person's own, including the narrowing the briefing asks for. The judge tells
+  a new request from a correction.
+- **Correction:** the message says or implies that something in the agent's
+  work is wrong, missing or not what was asked, or asks it to redo part of it
+  for that reason. Examples are pointing out off-topic papers, repeating an
+  instruction it didn't follow, or reporting an empty reply. A new request or a
+  first change of criteria is not a correction.
+- **Judged:** one judge call per run that has such messages, reading the
+  conversation up to the last of them. A run with none counts 0 corrections
+  without a call.
+
+`judgments.json` keeps both: `scope_flags` (each paper, the turn judged, its
+label and a quote, and the counts) and `corrections` (each message's turn,
+label and rationale). A failed call leaves its metric `null`. Runs scored
+before these metrics have no answers for them, so `harness.metrics.replay`
+reports that they need a paid rescore. `harness.metrics.score --batch
+--only-new` adds just these calls (see Rescoring). For the 16 stored baseline
+runs, that is 14 requests of about 90k input tokens in all, roughly $0.25 at
+Batch prices (dry run, 12 Dec). Case 2's baseline never names an off-scope
+paper, so it needs none.
+
+`report_preference` compares reports across runs, so it isn't in
+`extra_metrics`.
 
 ## Summary metrics (`summary.json`, `summary.md`)
 
@@ -329,7 +379,8 @@ docker compose run --rm harness python -m harness.metrics.score --batch --wait r
   more; after that it counts as a judge error, like a failed synchronous call.
 
 **Only the new judge steps** (`--only-new`), for runs scored before a judge step
-existed (today the drop list's two calls):
+existed (today the drop list's two calls, the scope flags and the correction
+labels):
 
 ```
 docker compose run --rm -e ANTHROPIC_API_KEY= harness python -m harness.metrics.score --batch --only-new --dry-run runs/<case>/<agent>/<mode>/*/
@@ -391,6 +442,49 @@ docker compose run --rm -e ANTHROPIC_API_KEY= harness python -m harness.metrics.
   agents' κ no more than 0.1 apart. Open disagreements are listed in
   `<type>/reconcile_template.csv`.
 
+## Sensitivity check (DESIGN.md §7.1, OD9)
+
+The main judgment reads chat messages only (`reward.json`).
+`harness.metrics.sensitivity` judges our agent's scored runs again with the
+gates the user saw. Each gate's text and the user's answer go into the turn
+where they happened, before the agent's reply. Both results are reported, and
+the chat-only one is the primary result.
+
+```
+docker compose run --rm -e ANTHROPIC_API_KEY= harness python -m harness.metrics.sensitivity --dry-run runs/<case>/proposed/sim/<run>/ ...
+docker compose run --rm harness python -m harness.metrics.sensitivity --wait runs/<case>/proposed/sim/<run>/ ...
+```
+
+- **Judged again:** every judgment that reads the conversation: the paper
+  roles and status flags (the final set, the key-paper observation, and the
+  sets before the criteria change and before the drop question), the exclusion
+  probes, the drop list, the scope flags and the correction labels. Whether a
+  judgment is made at all still follows the chat, so both passes make the same
+  judgments. The one exception is the scope flags, which also count off-scope
+  papers that only a gate named, since the gate presented them.
+- **Not judged again:** the claim sample still comes from chat messages, so it
+  keeps its stored labels and `claim_support_rate` is the same in both.
+- **Cost:** a judge call whose input the gates don't change gets the stored
+  chat-only answer at no cost, so any difference between the results comes from
+  the gates alone. The other calls go through the Batch API, with the store,
+  rounds and exit codes of `score --batch`. `--dry-run` lists them for free. On
+  the dev run (6 gates, a criteria change and a drop question) it found 5 calls,
+  about 165k input tokens: about $0.33 at Batch prices. Cases without a
+  criteria change need fewer calls.
+- **Which runs:** our agent's runs that were scored without judge errors and
+  whose stored scoring replays unchanged (`harness.metrics.replay`), because the
+  chat-only answers come from that replay. Otherwise nothing is sent, and the
+  runs to fix are listed.
+- **Output:** `sensitivity.json` in the run folder:
+  - `chat_only` and `chat_plus_gates`: the judged part of `reward.json`, in its
+    shape;
+  - `changed`: the metrics that differ;
+  - `gates`: the gates inserted;
+  - `judge_usage` and `cost_usd`: the new calls;
+  - `included_ids` and `judgments`: the with-gates judgments (without the claims,
+    which are in `judgments.json`).
+
+  `reward.json` and `judgments.json` don't change.
 ## Comparison tables (DESIGN.md §1, §7)
 
 `harness.metrics.compare` puts our agent next to the baseline, case by case,
@@ -498,3 +592,50 @@ docker compose run --rm harness python -m harness.metrics.preference --wait --fr
 - **Cost:** with reports as long as the stored baselines' (about 6k–9k input
   tokens per call), about $1.30 for all three cases at Batch prices (all
   pairs), or about $0.26 with `--pairs matched`.
+## Cost dashboard (DESIGN.md §9)
+
+`harness.metrics.cost_dashboard` tracks spending against the two budgets
+(OD22) and prices what the Claude plan still has to do. It reads run folders
+and makes no API calls.
+
+```
+docker compose run --rm -e ANTHROPIC_API_KEY= harness python -m harness.metrics.cost_dashboard
+docker compose run --rm -e ANTHROPIC_API_KEY= harness python -m harness.metrics.cost_dashboard --claude-spent 14.20 --out runs/_costs
+```
+
+- **Pricing.** Each model call is priced as `cost.json` prices it
+  (`harness/llm/pricing.py`, with the prices in `config/models.yaml`). So the
+  dashboard sees only the runs on this disk, and only the judge calls in each
+  run's `judgments.json` (a full rescore replaces them). The consoles have the
+  full record: `--claude-spent` and `--gemini-spent` take their figures, and
+  the dashboard shows how much of it isn't on this disk.
+- **Which budget.** `claude-*` calls count against the $55 Claude budget,
+  `gemini-*` calls against the $40 Gemini cap, and `fake` calls cost nothing.
+  Runs that started before 1 Dec 2026 (OD22) were paid for before the
+  budgets, except their judge calls sent through the Batch API: those are the
+  judge additions for stored runs.
+- **Which item.** After 1 Dec, a proposed sim run with the agent on Claude is
+  a final run on a test case and a calibration run on another case (not
+  `_toy`). A human session on a test case with the agent on Claude is the user
+  study, and human sessions on Gemini are the interface pilot. Other Claude
+  calls are "checks and other" (for example a dev run scored by the Claude
+  judge), and other Gemini calls are development. The sensitivity re-judge
+  isn't tracked yet.
+- **Calibration runs.** Each run's cost by role, the judge also at Batch
+  prices, its status (done, stopped by cost, failed) and its gate fallbacks,
+  LLM fallbacks and errors.
+- **The projection** prices what's left: the calibration runs
+  (`--calibration-runs`, 5 in all by default), the final runs (5 per case,
+  less the complete ones), the sensitivity re-judge (15 runs), the judge
+  additions left ($2 less what's spent) and the user study's 3-participant
+  minimum (6 sessions, less the ones done). A proposed run's agent and sim
+  user come from complete proposed sim runs on Claude; its judge, at Batch
+  prices, from proposed runs the Claude judge scored; the re-judge from the
+  judge's steps other than the claims. Where nothing is measured yet, §9's
+  estimates stand in ($1.55 for the agent, $0.07 for the sim user and $0.15
+  for the judge per run; $1.15 per session), and the output says which is
+  which. `--per-run-usd` asks what happens if a run costs that much.
+- **If it doesn't fit,** it follows §9's cut order (the user study at its
+  minimum and the reserve spent are already assumed; then 4 calibration runs
+  instead of 5) and says how many final runs the money left buys. If it fits,
+  it says how many more participants the rest pays for.

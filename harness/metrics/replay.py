@@ -88,6 +88,20 @@ class ReplayJudge:
             raise KeyError("drop list not in stored judgments (needs a paid rescore)")
         return [{"id": e["id"], "reason": e["reason"]} for e in self.j["drop_list"]["entries"]]
 
+    def scope_flags(self, transcript, papers):
+        s = self.j.get("scope_flags") or {}
+        if not s.get("asked"):
+            raise KeyError("scope flags not in stored judgments (needs a paid rescore)")
+        return [{"id": p["id"], "presented_as": p["presented_as"], "evidence": p.get("evidence", "")}
+                for p in s["papers"]]
+
+    def corrections(self, transcript, turns):
+        c = self.j.get("corrections") or {}
+        if not c.get("asked"):
+            raise KeyError("correction labels not in stored judgments (needs a paid rescore)")
+        return [{"turn": m["turn"], "correction": m["correction"], "rationale": m.get("rationale", "")}
+                for m in c["messages"]]
+
     def exclusion_grounding(self, items):
         entries = self.j["exclusion_list"]["entries"]
         out = []

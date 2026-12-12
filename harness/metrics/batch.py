@@ -22,11 +22,12 @@ error, as a failed synchronous call does. Judge usage from a batch is marked
 "batch": true, and harness.llm.pricing charges it at half price.
 
 --only-new is for runs that were scored before a judge step existed (today: the
-drop list's two calls). The judge answers every call it can from the run's stored
-judgments.json, as harness.metrics.replay does, and only the new steps' calls go
-through the batch, so the run's stored labels (and the metrics built on them) stay
-as they are. It takes only runs scored without judge errors: a failed older step
-could otherwise be judged now, and replay can't line up the paper-set answers of
+drop list's two calls, the scope flags and the correction labels). The judge
+answers every call it can from the run's stored judgments.json, as
+harness.metrics.replay does, and only the new steps' calls go through the batch,
+so the run's stored labels (and the metrics built on them) stay as they are. It
+takes only runs scored without judge errors: a failed older step could otherwise
+be judged now, and replay can't line up the paper-set answers of
 such a run. A run is written only if nothing failed. A stored answer missing for an
 older step (the run was scored by older scoring code) means the run needs a full
 rescore, as writing it would drop that step's labels, and its new calls aren't sent.
@@ -149,8 +150,9 @@ class BatchJudge(Judge):
 class NewCallsJudge(BatchJudge):
     """--only-new: answers from the run's stored judgments.json where it has the answer (ReplayJudge), and sends
     to the batch store only the calls of steps the run was scored without: a paper-set state beyond the stored
-    ones (the state before the drop question) and the drop-list extraction. Any other missing answer stays the
-    replay's KeyError, so an older step is never re-judged in part. New usage is added to the stored usage."""
+    ones (the state before the drop question), the drop-list extraction, the scope flags and the correction
+    labels. Any other missing answer stays the replay's KeyError, so an older step is never re-judged in part.
+    New usage is added to the stored usage."""
 
     def __init__(self, judgments: dict, store: BatchStore):
         super().__init__(judgments["judge_model"], store)    # the run's own judge model, for every answer
@@ -166,6 +168,16 @@ class NewCallsJudge(BatchJudge):
         if "drop_list" in self.stored.j:
             return self.stored.drop_list_extract(named, question, answer)
         return super().drop_list_extract(named, question, answer)
+
+    def scope_flags(self, transcript, papers):
+        if (self.stored.j.get("scope_flags") or {}).get("asked"):
+            return self.stored.scope_flags(transcript, papers)
+        return super().scope_flags(transcript, papers)
+
+    def corrections(self, transcript, turns):
+        if (self.stored.j.get("corrections") or {}).get("asked"):
+            return self.stored.corrections(transcript, turns)
+        return super().corrections(transcript, turns)
 
     def claims(self, *args, **kwargs):
         return self.stored.claims(*args, **kwargs)
@@ -228,7 +240,11 @@ def _failure_text(failed: list[dict], limit: int) -> str:
     return "; ".join(f"{e['step']}: {e['error']}" for e in failed)[:limit]
 
 
-def _dry_run(run_dirs: list[Path], make_judge, store: BatchStore, log, only_new: bool) -> int:
+def _score(d: Path, judge) -> tuple[dict, dict]:
+    return score_run(d, judge=judge)
+
+
+def _dry_run(run_dirs: list[Path], make_judge, store: BatchStore, log, only_new: bool, score=_score) -> int:
     """List the requests the next batch would carry, by run and judge step. No API call; nothing written."""
     uncollected = sum(not b.get("collected") for b in store.batches())
     if uncollected:
@@ -237,7 +253,7 @@ def _dry_run(run_dirs: list[Path], make_judge, store: BatchStore, log, only_new:
     pending: dict[str, dict] = {}
     for d in run_dirs:
         judge = make_judge(d)
-        _, j = score_run(d, judge=judge)
+        _, j = score(d, judge)
         failed = _failed(j)
         if only_new and failed:
             log(f"{d}: would not be written, nothing to send: {_failure_text(failed, 400)}")
@@ -256,17 +272,28 @@ def _dry_run(run_dirs: list[Path], make_judge, store: BatchStore, log, only_new:
 
 def score_batch(run_dirs, api=None, store: BatchStore | None = None, wait: bool = False,
                 poll_s: float = POLL_SECONDS, model: str | None = None, log=print, only_new: bool = False,
-                dry_run: bool = False) -> int:
-    """Score run folders through the Message Batches API. See the module docstring."""
+                dry_run: bool = False, make_judge=None, score=_score, write=None) -> int:
+    """Score run folders through the Message Batches API. See the module docstring.
+
+    make_judge(run_dir), score(run_dir, judge) and write(run_dir, reward, judgments) replace how each pass
+    makes the run's judge, scores the run and writes the result; harness.metrics.sensitivity uses them. The
+    defaults are score --batch's."""
     store = store or BatchStore()
     model = model or load_models()["judge_model"]
     run_dirs = [Path(d) for d in run_dirs]
     clients = {}
 
-    def make_judge(d: Path) -> BatchJudge:
-        if only_new:
-            return NewCallsJudge(json.loads((d / "judgments.json").read_text(encoding="utf-8")), store)
-        return BatchJudge(model, store)
+    if make_judge is None:
+        def make_judge(d: Path) -> BatchJudge:
+            if only_new:
+                return NewCallsJudge(json.loads((d / "judgments.json").read_text(encoding="utf-8")), store)
+            return BatchJudge(model, store)
+
+    if write is None:
+        def write(d: Path, reward: dict, j: dict) -> None:
+            write_scores(d, reward, j)
+            if not only_new or (d / "cost.json").exists():
+                _write_cost(d)
 
     def unfit(d: Path) -> str | None:   # why a run can't take --only-new
         path = d / "judgments.json"
@@ -282,7 +309,7 @@ def score_batch(run_dirs, api=None, store: BatchStore | None = None, wait: bool 
             + "; ".join(f"{d} ({why})" for d, why in unfit_runs.items()))
         return 1
     if dry_run:
-        return _dry_run(run_dirs, make_judge, store, log, only_new)
+        return _dry_run(run_dirs, make_judge, store, log, only_new, score)
 
     def batches_api():  # created only when a batch is sent or checked (needs ANTHROPIC_API_KEY)
         if "api" not in clients:
@@ -310,7 +337,7 @@ def score_batch(run_dirs, api=None, store: BatchStore | None = None, wait: bool 
             if d in errors:
                 continue
             judge = make_judge(d)
-            reward, j = score_run(d, judge=judge)
+            reward, j = score(d, judge)
             failed = _failed(j)
             if only_new and failed:
                 # Keep the stored files (writing could drop a failed older step's labels), and send none of
@@ -323,9 +350,7 @@ def score_batch(run_dirs, api=None, store: BatchStore | None = None, wait: bool 
                 waiting_runs += 1
                 continue
             errors[d] = len(j["errors"])
-            write_scores(d, reward, j)
-            if not only_new or (d / "cost.json").exists():
-                _write_cost(d)
+            write(d, reward, j)
             log(f"{d}: scored, judge errors: {errors[d]}")
         if not pending:
             return 1 if any(errors.values()) else 0

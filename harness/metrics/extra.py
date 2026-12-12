@@ -16,9 +16,10 @@ Gate events are the ones the channel records (harness/channel.py), so gates the
 agent approved by itself (responder "auto": the per-turn gate limit, or the
 round limit) aren't counted. The baseline has no gates, so its gate metrics are 0.
 
-The §7.2 metrics that need judge labels live elsewhere: drop_list_f1 in score.py
-(step 2b) and the summary-level first_map_overlap in summarize.py. Not built yet:
-interventions, scope_flag_rate and report_preference.
+The §7.2 metrics that need judge labels live elsewhere: drop_list_f1, scope_flag_rate
+and interventions (gate_edits plus the researcher's corrections) in score.py (steps 2b,
+6 and 7), and the summary-level first_map_overlap in summarize.py. report_preference
+compares reports across runs, so it isn't a per-run metric.
 """
 from __future__ import annotations
 
@@ -59,7 +60,7 @@ def run_cost_usd(events: list[dict], prices: dict, judge_usage: list[dict] = (),
 def extra_metrics(events: list[dict], judge_usage: list[dict] = (), judge_model: str | None = None,
                   prices: dict | None = None) -> dict:
     """All metrics in this module for one run, in names.EXTRA_METRICS order (score.py adds
-    drop_list_f1)."""
+    drop_list_f1, scope_flag_rate and interventions)."""
     if prices is None:
         prices = load_models().get("prices_usd_per_mtok") or {}
     return {**gate_metrics(events), "empty_replies": empty_replies(events),

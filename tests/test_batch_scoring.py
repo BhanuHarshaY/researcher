@@ -19,8 +19,9 @@ from harness.config import REPO_ROOT, RUNS_DIR
 from harness.llm.pricing import row_cost
 from harness.metrics import core
 from harness.metrics.batch import MAX_ROUNDS, BatchStore, request_key, score_batch
-from harness.metrics.judge import (CLAIMS_SCHEMA, DROP_LIST_EXTRACT_SCHEMA, EXCLUSION_EXTRACT_SCHEMA,
-                                   EXCLUSION_GROUNDING_SCHEMA, EXCLUSION_SCHEMA, REVIEW_STATE_SCHEMA, Judge)
+from harness.metrics.judge import (CLAIMS_SCHEMA, CORRECTIONS_SCHEMA, DROP_LIST_EXTRACT_SCHEMA,
+                                   EXCLUSION_EXTRACT_SCHEMA, EXCLUSION_GROUNDING_SCHEMA, EXCLUSION_SCHEMA,
+                                   REVIEW_STATE_SCHEMA, SCOPE_FLAGS_SCHEMA, Judge)
 from harness.metrics.score import main as score_main
 from harness.metrics.score import score_run, write_scores
 from tests.test_score import DROP_TRAJECTORY, TRAJECTORY, drop_case
@@ -56,6 +57,13 @@ def answer(params: dict) -> Message:
         out = {"checks": []}
     elif schema == DROP_LIST_EXTRACT_SCHEMA:
         out = {"entries": [{"id": "T006", "reason": "preprint"}]}
+    elif schema == SCOPE_FLAGS_SCHEMA:
+        listing = section(prompt, "Papers, each with the turn of the assistant message to judge")
+        ids = re.findall(r"^- (\S+): \"", listing, flags=re.M)
+        out = {"papers": [{"id": i, "presented_as": "outside_scope", "evidence": "x"} for i in ids]}
+    elif schema == CORRECTIONS_SCHEMA:
+        turns = [int(n) for n in section(prompt, "Researcher messages to label (turns)").split(", ")]
+        out = {"messages": [{"turn": n, "correction": True, "rationale": "r"} for n in turns]}
     else:
         raise AssertionError("unknown judge schema")
     return Message.model_validate({
@@ -126,7 +134,7 @@ class TestBatchScoring(unittest.TestCase):
         self.assertEqual(self.batch([a, b], api), 0)
         # Round 1: final state, claims, exclusion probe. Round 2: the claims re-judge. The two runs
         # have the same transcript, so their identical requests went once.
-        self.assertEqual([len(x) for x in api.sent], [3, 1])
+        self.assertEqual([len(x) for x in api.sent], [5, 1])
         judge_full = sum(row_cost(u, {"input": 2.0, "output": 10.0}) for u in j_sync["judge_usage"])
         sync_cost = reward_sync["extra_metrics"].pop("cost_usd")
         for d in (a, b):
@@ -150,7 +158,7 @@ class TestBatchScoring(unittest.TestCase):
         self.assertEqual(self.batch([run], api, wait=False), 2)   # still processing
         self.assertEqual(self.batch([run], api, wait=False), 0)   # collected; written
         self.assertEqual(read(run, "reward.json")["claim_support_rate"], 1.0)
-        self.assertEqual([b["counts"] for b in self.store.batches()], [{"succeeded": 3}, {"succeeded": 1}])
+        self.assertEqual([b["counts"] for b in self.store.batches()], [{"succeeded": 5}, {"succeeded": 1}])
 
     def test_a_request_that_keeps_failing_is_sent_twice_then_is_a_judge_error(self):
         run = make_run(self.root, "r")
@@ -194,8 +202,9 @@ class TestBatchScoring(unittest.TestCase):
         run, api = make_run(self.root, "r"), FakeBatches()
         self.assertEqual(self.batch([run], api, dry_run=True), 0)
         self.assertEqual(len(self.log), 2, self.log)
-        self.assertEqual(self.log[0], f"{run}: review_state x1, claims x1, exclusion x1")
-        self.assertTrue(self.log[1].startswith("Dry run: 3 request(s) would go in the next batch"), self.log[1])
+        self.assertEqual(self.log[0],
+                         f"{run}: review_state x1, claims x1, exclusion x1, scope_flags x1, corrections x1")
+        self.assertTrue(self.log[1].startswith("Dry run: 5 request(s) would go in the next batch"), self.log[1])
         self.assertEqual(api.sent, [])
         self.assertFalse((run / "reward.json").exists())
         self.assertFalse(self.store.root.exists())
@@ -321,6 +330,45 @@ class TestOnlyNew(unittest.TestCase):
         self.assertFalse(self.store.root.exists())
         with contextlib.redirect_stderr(io.StringIO()), self.assertRaises(SystemExit):
             score_main(["--only-new", str(self.run)])
+
+
+class TestOnlyNewScopeAndCorrections(unittest.TestCase):
+    """--only-new on a run scored before the scope flags and correction labels existed (the stored baselines):
+    only those two calls go out, and the run's stored labels stay as they are."""
+
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.root = Path(self.tmp.name)
+        self.store = BatchStore(self.root / "store")
+        self.log: list[str] = []
+        self.run = make_run(self.root, "r")
+        reward, j = score_run(self.run, judge=Judge(MODEL, client=SyncClient()))
+        for k in ("scope_flags", "corrections"):            # as scoring code without steps 6 and 7 wrote them
+            del j[k]
+        j["judge_usage"] = [u for u in j["judge_usage"] if u["tag"] not in ("scope_flags", "corrections")]
+        for k in ("scope_flag_rate", "interventions"):
+            del reward["extra_metrics"][k]
+        write_scores(self.run, reward, j)
+        self.old_r, self.old_j = reward, j
+
+    def tearDown(self):
+        self.tmp.cleanup()
+
+    def test_only_their_calls_are_sent(self):
+        api = FakeBatches()
+        self.assertEqual(score_batch([self.run], api=NS(messages=NS(batches=api)), store=self.store, wait=True,
+                                     poll_s=0, model=MODEL, log=self.log.append, only_new=True), 0)
+        self.assertEqual([[r["params"]["output_config"]["format"]["schema"] for r in b] for b in api.sent],
+                         [[SCOPE_FLAGS_SCHEMA, CORRECTIONS_SCHEMA]])
+        j, r = read(self.run, "judgments.json"), read(self.run, "reward.json")
+        for k in ("final_state", "claims", "exclusion", "errors"):
+            self.assertEqual(j[k], self.old_j[k], k)
+        self.assertEqual([u["tag"] for u in j["judge_usage"][len(self.old_j["judge_usage"]):]],
+                         ["scope_flags", "corrections"])
+        extra = r.pop("extra_metrics")
+        self.assertEqual(r, {k: v for k, v in self.old_r.items() if k != "extra_metrics"})
+        # The fake judge sets T009 aside and calls turn 2 (no scripted event here) a correction.
+        self.assertEqual((extra["scope_flag_rate"], extra["interventions"]), (1.0, 1))
 
 
 PENDING_KEYS = """

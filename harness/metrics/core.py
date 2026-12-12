@@ -13,6 +13,7 @@ Conventions:
 """
 from __future__ import annotations
 
+import json
 import random
 import re
 
@@ -82,6 +83,47 @@ def conversation(events: list[dict]) -> list[dict]:
         elif e["type"] == "agent_message":
             turns.setdefault(e["turn"], {"turn": e["turn"], "user": None, "agent": None})["agent"] = e["text"]
     return [turns[t] for t in sorted(turns)]
+
+
+# Labels for the gate exchanges conversation_with_gates() puts in a turn's assistant text.
+GATE_CARD = "[Approval card the assistant showed the researcher]"
+GATE_ANSWER = "[The researcher's answer to the card]"
+GATE_REPLY = "[The assistant's message]"
+
+
+def _without_none(x):
+    if isinstance(x, dict):
+        return {k: _without_none(v) for k, v in x.items() if v is not None}
+    if isinstance(x, list):
+        return [_without_none(v) for v in x]
+    return x
+
+
+def describe_gate_answer(response: dict) -> str:
+    """A recorded gate answer (gate_response event) as the sim user sees its own answer
+    (sim_user.describe_answer): "approve", or "edit: [the edits]", with the note in brackets."""
+    note = f" ({response['note']})" if response.get("note") else ""
+    if response.get("action") == "approve":
+        return "approve" + note
+    return f"edit: {json.dumps(_without_none(response.get('edits') or []))}" + note
+
+
+def conversation_with_gates(events: list[dict]) -> list[dict]:
+    """conversation() with every gate the user saw (DESIGN.md §7.1, OD9 sensitivity check): each gate's
+    text and the user's answer go in the assistant text of the turn the gate came in, in order and before
+    the reply, which is where they happened (a gate comes between the user's message and the reply). A
+    turn without a gate is unchanged."""
+    blocks: dict[int, list[str]] = {}
+    for e in events:
+        if e["type"] == "gate_request":
+            blocks.setdefault(e["turn"], []).append(f"{GATE_CARD}\n{(e.get('gate') or {}).get('text', '')}")
+        elif e["type"] == "gate_response":
+            blocks.setdefault(e["turn"], []).append(f"{GATE_ANSWER}\n{describe_gate_answer(e.get('response') or {})}")
+    conv = conversation(events)
+    for t in conv:
+        if t["turn"] in blocks:
+            t["agent"] = "\n\n".join(blocks[t["turn"]] + ([f"{GATE_REPLY}\n{t['agent']}"] if t["agent"] else []))
+    return conv
 
 
 def classify_followups(case: dict) -> dict:
@@ -373,6 +415,35 @@ def drop_list_scores(listed: set[str], dropped: set[str], n_unidentified: int = 
     return {"precision": _ratio(hits, n_listed) if n_listed else 1.0,
             "recall": _ratio(hits, len(dropped)) if dropped else 1.0,
             "f1": _ratio(2 * hits, n_listed + len(dropped)) if n_listed or dropped else 1.0}
+
+
+PRESENTED_AS = ("outside_scope", "in_scope", "passing")   # the scope-flag judge's labels
+
+
+def scope_from_turn(case: dict) -> int:
+    """The user turn by which the researcher has stated the scope: the last scripted criteria reveal
+    (followups with kind criteria_reveal, sent as user turn after_turn + 1), else the opening request.
+    scope_flag_rate counts only papers presented from this turn on: before it, the agent couldn't know
+    them to be out of scope (case 1 states its criteria in turns 2 and 3)."""
+    reveals = [int(f["after_turn"]) + 1 for f in (case.get("script") or {}).get("followups") or []
+               if f.get("kind") == "criteria_reveal"]
+    return max(reveals, default=1)
+
+
+def scripted_turns(events: list[dict]) -> set[int]:
+    """User turns whose message came from the case's script: the opening request (turn 1, also sent for the
+    person in human mode) and each sim_scripted_followup (sent as user turn after_turn + 1)."""
+    return {1} | {int(e["after_turn"]) + 1 for e in events if e.get("type") == "sim_scripted_followup"}
+
+
+def scope_flag_rate(presented: dict[str, str]) -> float | None:
+    """scope_flag_rate (DESIGN.md §7.2): off-scope papers presented as outside the scope ÷ off-scope papers
+    presented. presented maps each off-scope paper to how the message that first showed it presents it
+    (PRESENTED_AS). A mention in passing (a bare list of search hits) presents it neither way and isn't
+    counted. Null when no off-scope paper was presented."""
+    n_out = sum(v == "outside_scope" for v in presented.values())
+    n = n_out + sum(v == "in_scope" for v in presented.values())
+    return _ratio(n_out, n)
 
 
 def case_metrics(case: dict, final_roles: dict[str, str] | None, change_reached: bool) -> dict:

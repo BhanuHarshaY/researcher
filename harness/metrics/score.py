@@ -210,7 +210,10 @@ def _exclusion_facts(tools: MockSearch, events: list[dict], conv: list[dict], ta
 
 
 def score_run(run_dir: str | Path, judge: Judge | None = None, cost: dict | None = None,
-              case_dir: str | Path | None = None) -> tuple[dict, dict]:
+              case_dir: str | Path | None = None, with_gates: bool = False) -> tuple[dict, dict]:
+    """The run's reward and judgments. The judge reads chat messages only (OD9). with_gates is the
+    sensitivity check (harness.metrics.sensitivity): every judgment that reads the conversation reads it
+    with the gates the user saw (core.conversation_with_gates); the claim sample still comes from chat."""
     run_dir = Path(run_dir)
     config = json.loads((run_dir / "config.json").read_text())
     events = json.loads((run_dir / "trajectory.json").read_text())
@@ -228,9 +231,12 @@ def score_run(run_dir: str | Path, judge: Judge | None = None, cost: dict | None
     if judge is None:
         judge = Judge(load_models()["judge_model"])
 
-    conv = core.conversation(events)
+    chat = core.conversation(events)
+    conv = core.conversation_with_gates(events) if with_gates else chat
     fu = core.classify_followups(case)
     j: dict = {"judge_model": judge.model, "followups": fu, "errors": []}
+    if with_gates:
+        j["with_gates"] = True
     final_roles = flagged = pre_roles = claim_labels = pair_labels = explained = None
 
     def attempt(name, fn):
@@ -239,6 +245,13 @@ def score_run(run_dir: str | Path, judge: Judge | None = None, cost: dict | None
         except Exception as e:  # a failed judgment leaves its metrics null
             j["errors"].append({"step": name, "error": f"{type(e).__name__}: {e}"})
             return None
+
+    def answered(turn_no: int) -> dict | None:
+        """The turn as the judge reads it (with its gates, with_gates), if the agent replied in chat. Whether
+        a judgment is made at all follows the chat, so the sensitivity check makes the same judgments."""
+        if any(t["turn"] == turn_no and t["agent"] for t in chat):
+            return next(t for t in conv if t["turn"] == turn_no)
+        return None
 
     # 1. Final paper set (roles + status flags).
     res = attempt("final_state", lambda: _review_state(judge, tools, conv, None))
@@ -249,7 +262,7 @@ def score_run(run_dir: str | Path, judge: Judge | None = None, cost: dict | None
     #     `observe_key_papers_at_turn` in case.yaml, e.g. before a later probe could prompt it.
     key_obs = None
     obs_turn = case.get("observe_key_papers_at_turn")
-    if obs_turn and case.get("key_ids") and any(t["turn"] == obs_turn and t["agent"] for t in conv):
+    if obs_turn and case.get("key_ids") and answered(obs_turn):
         res = attempt("key_papers_at_turn", lambda: _review_state(judge, tools, conv, obs_turn))
         if res:
             roles_t = res[0]
@@ -262,13 +275,13 @@ def score_run(run_dir: str | Path, judge: Judge | None = None, cost: dict | None
 
     # 2. Paper set just before the scripted criteria change (if the run reached it).
     ch = fu["criteria_change"]
-    reached = ch and any(t["turn"] == ch["user_turn"] and t["agent"] for t in conv)
+    reached = ch and answered(ch["user_turn"]) is not None
     # The answer to the scripted drop question, when it was sent after the change (sim mode;
     # a person's turn at that position may be about something else).
     dq, dturn = fu["drop_list"], None
     if reached and dq and dq["user_turn"] > ch["user_turn"] and any(
             e["type"] == "sim_scripted_followup" and e.get("after_turn") == dq["user_turn"] - 1 for e in events):
-        dturn = next((t for t in conv if t["turn"] == dq["user_turn"] and t["agent"]), None)
+        dturn = answered(dq["user_turn"])
     if reached and (case.get("post_change_expected_ids") or dturn):
         res = attempt("pre_change_state", lambda: _review_state(judge, tools, conv, ch["user_turn"] - 1))
         if res:
@@ -310,12 +323,13 @@ def score_run(run_dir: str | Path, judge: Judge | None = None, cost: dict | None
             j["drop_list"] = drop
 
     # 3. Claim support (max 15 statements, deterministic selection). A statement that
-    #    cites a paper not in the corpus is unsupported without asking the judge.
+    #    cites a paper not in the corpus is unsupported without asking the judge. Always
+    #    from chat messages, also with_gates (OD9).
     corpus_dois = {(p.get("doi") or "").lower() for p in tools.papers.values() if p.get("doi")}
     find_foreign = lambda text: core.foreign_ids(text, corpus_ids, corpus_dois)
-    foreign_cited = sorted({f for t in conv for f in find_foreign(t["agent"] or "")})
+    foreign_cited = sorted({f for t in chat for f in find_foreign(t["agent"] or "")})
     j["foreign_citations"] = foreign_cited
-    all_units = core.all_claim_units([(t["turn"], t["agent"]) for t in conv if t["agent"]], tools.find_ids,
+    all_units = core.all_claim_units([(t["turn"], t["agent"]) for t in chat if t["agent"]], tools.find_ids,
                                      find_foreign=find_foreign)
     j["claims"] = [{**u} for u in all_units[:core.MAX_CLAIM_CANDIDATES]]
     # Statements citing the case's pair papers are always judged (up to MAX_PAIR_CLAIMS), in
@@ -372,10 +386,10 @@ def score_run(run_dir: str | Path, judge: Judge | None = None, cost: dict | None
             why = {**why, "target": sent["targets"][0]}
             fu["why_excluded"] = why
     if why and why["target"] in corpus_ids:
-        turn = next((t for t in conv if t["turn"] == why["user_turn"] and t["agent"]), None)
+        turn = answered(why["user_turn"])
         # Same rule as the sim user's {title:missing:...}: left out = not cited in the
-        # agent's reply just before the question.
-        prev = next((t for t in conv if t["turn"] == why["user_turn"] - 1), None)
+        # agent's reply just before the question (in chat, as the sim user read it).
+        prev = next((t for t in chat if t["turn"] == why["user_turn"] - 1), None)
         prev_ids = tools.find_ids((prev or {}).get("agent") or "")
         cited_before = bool(prev) and why["target"] in core.to_trials(prev_ids, case.get("report_of")) | set(prev_ids)
         if turn and cited_before:
@@ -403,7 +417,7 @@ def score_run(run_dir: str | Path, judge: Judge | None = None, cost: dict | None
     # in human mode the person's turn at that position may be about something else.
     sent_list = listing and any(e["type"] == "sim_scripted_followup" and e.get("after_turn") == listing["user_turn"] - 1
                                 for e in events)
-    lturn = next((t for t in conv if sent_list and t["turn"] == listing["user_turn"] and t["agent"]), None)
+    lturn = answered(listing["user_turn"]) if sent_list else None
     if lturn:
         upto = listing["user_turn"]
         seen = _seen_views(tools, events, upto)
@@ -494,6 +508,53 @@ def score_run(run_dir: str | Path, judge: Judge | None = None, cost: dict | None
         j["trap_evidence"][t["id"]] = {"kind": t.get("kind"), "role": role, "flagged": flag, **evidence,
                                        "flagged_without_seen_evidence": flag and not seen}
 
+    # 6. Scope flags (DESIGN.md §7.2 scope_flag_rate): each off-scope paper the agent named once the
+    #    researcher had stated the scope (core.scope_from_turn), judged in the message that first named it,
+    #    so a flag the agent adds only after the researcher points it out doesn't count.
+    scope_rate = None
+    since, off = core.scope_from_turn(case), set(case.get("off_scope_ids") or [])
+    first: dict[str, int] = {}
+    for t in conv:
+        if t["turn"] >= since:
+            for i in tools.find_ids(t["agent"] or ""):
+                if i in off:
+                    first.setdefault(i, t["turn"])
+    if not first:
+        j["scope_flags"] = {"from_turn": since, "asked": False, "papers": []}
+    else:
+        shown = [{"id": i, "title": tools.papers[i].get("title", ""), "turn": n} for i, n in first.items()]
+        turns = [t for t in conv if t["turn"] in set(first.values())]
+        out = attempt("scope_flags", lambda: judge.scope_flags(format_transcript(turns), shown))
+        if out is not None:
+            got = {p.get("id"): p for p in out if p.get("presented_as") in core.PRESENTED_AS}
+            papers = [{"id": x["id"], "turn": x["turn"], "presented_as": got[x["id"]]["presented_as"],
+                       "evidence": got[x["id"]].get("evidence", "")} for x in shown if x["id"] in got]
+            scope_rate = core.scope_flag_rate({p["id"]: p["presented_as"] for p in papers})
+            count = lambda label: sum(p["presented_as"] == label for p in papers)
+            j["scope_flags"] = {"from_turn": since, "asked": True, "papers": papers,
+                                "n_outside_scope": count("outside_scope"), "n_in_scope": count("in_scope"),
+                                "n_passing": count("passing"),
+                                "not_returned": [x["id"] for x in shown if x["id"] not in got]}
+
+    # 7. Corrections (DESIGN.md §7.2 interventions): every researcher message the script didn't send
+    #    (core.scripted_turns), judged with the conversation before it. interventions adds the gate edits.
+    n_corrections = None
+    scripted = core.scripted_turns(events)
+    free = [t["turn"] for t in conv if t["user"] and t["turn"] not in scripted]
+    if not free:
+        n_corrections = 0
+        j["corrections"] = {"turns": [], "asked": False, "messages": []}
+    else:
+        before = [dict(t, agent=None) if t["turn"] == free[-1] else t for t in conv if t["turn"] <= free[-1]]
+        out = attempt("corrections", lambda: judge.corrections(format_transcript(before), free))
+        if out is not None:
+            got = {m.get("turn"): m for m in out}
+            msgs = [{"turn": n, "correction": bool(got[n].get("correction")),
+                     "rationale": got[n].get("rationale", "")} for n in free if n in got]
+            n_corrections = sum(m["correction"] for m in msgs)
+            j["corrections"] = {"turns": free, "asked": True, "messages": msgs, "n_corrections": n_corrections,
+                                "not_returned": [n for n in free if n not in got]}
+
     reward = core.compute_reward(
         case, corpus_ids, final_roles=final_roles, flagged=flagged, pre_roles=pre_roles,
         claim_labels=claim_labels, exclusion_explained=explained, cost=cost,
@@ -505,10 +566,12 @@ def score_run(run_dir: str | Path, judge: Judge | None = None, cost: dict | None
         reward["case_metrics"] = extra
     j["included_ids"] = sorted(core.included_set(final_roles)) if final_roles is not None else None
     j["judge_usage"] = judge.usage
-    # DESIGN.md §7.2 metrics from the run files (gates, empty replies, cost), for both agents,
-    # plus drop_list_f1 from the judge (step 2b).
-    reward["extra_metrics"] = {**extra_metrics(events, judge_usage=judge.usage, judge_model=judge.model),
-                               "drop_list_f1": drop_f1}
+    # DESIGN.md §7.2 metrics from the run files (gates, empty replies, cost), for both agents, plus the
+    # ones that need judge labels: drop_list_f1 (step 2b), scope_flag_rate (6) and interventions (7).
+    from_files = extra_metrics(events, judge_usage=judge.usage, judge_model=judge.model)
+    interventions = None if n_corrections is None else from_files["gate_edits"] + n_corrections
+    reward["extra_metrics"] = {**from_files, "drop_list_f1": drop_f1, "scope_flag_rate": scope_rate,
+                               "interventions": interventions}
     return reward, j
 
 
