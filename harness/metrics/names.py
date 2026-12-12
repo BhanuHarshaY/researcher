@@ -24,6 +24,10 @@ BREAKDOWN_FLAGS = [
     "bd_status_ignored",
 ]
 ALL_METRICS = QUALITY_METRICS + COST_METRICS + BREAKDOWN_FLAGS
+# DESIGN.md §7.2 metrics from the run files alone (harness/metrics/extra.py), under
+# reward.json["extra_metrics"]; not core metrics.
+EXTRA_METRICS = ["gate_count", "gate_rounds", "gate_edits", "gate_items_shown", "gate_time_s",
+                 "empty_replies", "cost_usd"]
 
 
 def null_reward() -> dict:
