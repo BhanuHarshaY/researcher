@@ -108,7 +108,7 @@ docker compose run --rm harness python -m harness.run --case case1_systematic_re
 python -m harness.metrics.summarize --case case1_systematic_review
 ```
 
-Output: `runs/<case>/<agent>/<mode>/<timestamp>_<n>/` containing `trajectory.json`, `reward.json` and `config.json` (and `survey.json` and `interview_notes.md` in human mode).
+Output: `runs/<case>/<agent>/<mode>/<timestamp>_<n>/` containing `trajectory.json`, `reward.json` and `config.json` (and `survey.json` and `interview_notes.md` in human mode, plus `addendum.json` after a user-study session 2).
 
 ## Mock search tools (`harness/tools/mock_search.py`)
 

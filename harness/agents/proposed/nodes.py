@@ -33,8 +33,7 @@ from harness.contracts.base import STATUS_FLAGS
 from harness.contracts.log import BudgetEvent, ErrorInfo, Message
 from harness.contracts.base import word_count
 from harness.contracts.models import (
-    LEVEL_RANK, QUOTE_MAX_WORDS, RATIONALE_MAX_WORDS, Claim, ClaimCheckResult, ScreenerVerdict, SectionClaim, SeenText,
-    text_at_basis,
+    LEVEL_RANK, QUOTE_MAX_WORDS, RATIONALE_MAX_WORDS, Claim, ClaimCheckResult, ScreenerVerdict, SectionClaim,
 )
 from harness.contracts.modules import ScreeningOutput
 from harness.llm import LLMSchemaError, LLMStopped
@@ -46,6 +45,7 @@ from .gates import (
     apply_outline_edits, apply_plan_edits, found_by, included_ids, latest_decisions, paper_set_gate, plan_gate, words,
 )
 from .prompts import PROMPTS
+from .quotes import find_quote, first_words
 from .schemas import (
     AnswerText, CheckedClaim, ClaimCheckReply, CriteriaDraft, IntakeOutput, OutlineDraft, QueryDraft, QueryPlan,
 )
@@ -188,6 +188,38 @@ def tokens(text: str) -> set[str]:
     return set(re.findall(r"[a-z0-9]+", (text or "").lower()))
 
 
+def cited_by_included(chased: dict[str, list[str]], inc) -> dict[str, int]:
+    """Paper id -> how many included papers cite it, from the reference lists chasing fetched."""
+    inc = set(inc)
+    cited: dict[str, int] = {}
+    for seed, refs in chased.items():
+        if seed in inc:
+            for r in set(refs):
+                cited[r] = cited.get(r, 0) + 1
+    return cited
+
+
+def resolve_order(todo: list[str], latest: dict[str, dict], papers: dict, cited: dict[str, int]) -> list[str]:
+    """The order resolve opens full records in, which matters once the full-record share runs out: papers the
+    screeners split on, then unanimous, single or carried unsures, then papers seen only by title (a split on
+    a title alone included), the most cited by included papers first. Ties keep todo's order."""
+    def rank(pid):
+        if papers[pid]["seen_level"] == "title":
+            return 2, -cited.get(pid, 0)
+        votes = latest[pid].get("votes") or {}
+        return (0 if len(set(votes.values())) > 1 else 1), 0
+    return sorted(todo, key=rank)
+
+
+def combined_category(categories: dict[str, str | None], out_of_scope: set[str]) -> str | None:
+    """The category of a combined decision, from the screeners' categories (A, B, C): the one at least two
+    of them chose; if they all differ, the first in-scope one in the order A, B, C, else A's. One screener
+    alone never puts a paper out of scope: apply_scope would exclude it as the researcher's scope decision."""
+    chosen = [categories[w] for w in "ABC" if categories.get(w)]
+    agreed = next((k for k in chosen if chosen.count(k) >= 2), None)
+    return agreed or next((k for k in chosen if k not in out_of_scope), categories.get("A"))
+
+
 class Pipeline:
     def __init__(self, agent):
         self.agent = agent
@@ -248,10 +280,11 @@ class Pipeline:
         self.L(s, "error", f"node:{node}", ErrorInfo(message=msg, node=node))
         self.recorder.event("llm_fallback", turn=s["turn"], node=node, errors=errors[:5])
 
-    def _complete(self, s, node, messages, schema):
-        """One LLM call: (parsed or None, reply text, errors). Usage is always recorded."""
+    def _complete(self, s, node, messages, schema, prompt: str | None = None):
+        """One LLM call: (parsed or None, reply text, errors). Usage is always recorded. The system prompt is
+        PROMPTS[prompt or node]: screener B keeps the node name screen but has its own prompt."""
         try:
-            res = self.llm.complete(node, PROMPTS[node], messages, schema)
+            res = self.llm.complete(node, PROMPTS[prompt or node], messages, schema)
         except (LLMSchemaError, LLMStopped) as e:
             result = getattr(e, "result", None)
             if result is not None:
@@ -326,17 +359,20 @@ class Pipeline:
         papers[pid] = view.model_dump(mode="json")
 
     @staticmethod
-    def quote_ok(quote: str, paper: dict, basis: str) -> bool:
+    def verbatim_quote(quote: str, paper: dict, basis: str) -> str | None:
+        """The quote as the text seen at its basis has it (quotes.find_quote: case, spacing, accents, curly
+        quotes and dashes may differ), or None: not found, a basis above what was seen, or over 40 words. A
+        decision stores this span, so its quote is verbatim (the contract's quote_in_seen_text)."""
         if LEVEL_RANK[basis] > LEVEL_RANK[paper["seen_level"]]:
-            return False
-        texts = text_at_basis(SeenText(**paper["seen_text"]), basis)
-        return bool(norm(quote)) and any(norm(quote) in norm(t) for t in texts)
+            return None
+        span = find_quote(quote, paper["seen_text"], basis)
+        return span if span and word_count(span) <= QUOTE_MAX_WORDS else None
 
     def unsure_by_title(self, pid, paper, version, actor, rationale) -> dict:
         """A minimal valid decision: unsure, quoting the title (always verbatim)."""
         return {"paper_id": pid, "criteria_version": version, "actor": actor, "verdict": "unsure",
-                "criterion_id": None, "quote": words(paper["title"], 40), "basis": "title", "quote_verified": True,
-                "category_id": None, "rationale": rationale}
+                "criterion_id": None, "quote": first_words(paper["title"], QUOTE_MAX_WORDS), "basis": "title",
+                "quote_verified": True, "category_id": None, "rationale": rationale}
 
     # ---------- intake ----------
     def intake(self, s):
@@ -716,12 +752,7 @@ class Pipeline:
         (a) how many included papers cite them in the reference lists already fetched, then (b) n_citations
         where a full record gave it, then (c) how many of this turn's queries returned them, then (d) their
         best search rank, then the id. On turn 1 no reference list is fetched yet, so (a) is 0 for all."""
-        inc_set = set(inc)
-        cited: dict[str, int] = {}
-        for seed, refs in s["chased"].items():
-            if seed in inc_set:
-                for r in set(refs):
-                    cited[r] = cited.get(r, 0) + 1
+        cited = cited_by_included(s["chased"], inc)
         now = set(s.get("ran_this_turn") or [])
         hits: dict[str, int] = {}
         best: dict[str, int] = {}
@@ -800,17 +831,25 @@ class Pipeline:
                 "budget_exhausted": exhausted}
 
     # ---------- screen ----------
+    def out_of_scope(self, crit: dict) -> set[str]:
+        """Category ids out of scope now: the version's in_scope, overridden by the log's rule (scope_now)."""
+        return {k for k, v in {**{k["id"]: k["in_scope"] for k in crit["categories"]},
+                               **self.scope_now()}.items() if not v}
+
     def _screener(self, s, node, who, ids, crit, batch_id, papers):
         """One screener on a batch; returns {paper_id: verdict dict}. Invalid
-        verdicts get one retry; still-invalid ones become unsure (by title)."""
+        verdicts get one retry; still-invalid ones become unsure (by title).
+        Roles (§4.2, OD5): A and C get the strict prompt (C sees the papers in
+        a seeded order), B the recall-oriented one, resolve its own. A kept
+        verdict carries its quote as the seen text has it (verbatim_quote)."""
         order = list(ids)
         if who == "C":
             random.Random(f"{batch_id}-C").shuffle(order)
+        prompt = "screen_recall" if (node, who) == ("screen", "B") else node
         cands = [self.candidate(p, papers[p]) for p in order]
         ids_c = {c["id"] for c in crit["criteria"]} | {k["id"] for k in crit["categories"]}
         scope_crit = self.scope_criterion(crit)
-        out_of_scope = {k for k, v in {**{k["id"]: k["in_scope"] for k in crit["categories"]},
-                                       **self.scope_now()}.items() if not v}
+        out_of_scope = self.out_of_scope(crit)
         data = {"batch_id": batch_id, "screener": who, "criteria": {k: crit[k] for k in ("version", "criteria", "categories")},
                 "candidates": cands}
 
@@ -823,7 +862,7 @@ class Pipeline:
                     errs[pid] = f"{pid} isn't one of the papers asked for"
                 elif v.criterion_id and v.criterion_id not in ids_c or v.category_id and v.category_id not in ids_c:
                     errs[pid] = f"{pid}: unknown criterion or category id"
-                elif not self.quote_ok(v.quote, papers[pid], v.basis):
+                elif self.verbatim_quote(v.quote, papers[pid], v.basis) is None:
                     errs[pid] = f"{pid}: the quote isn't in the text seen at basis {v.basis}"
                 elif scope_crit and v.verdict == "exclude" and v.criterion_id == scope_crit \
                         and v.category_id not in out_of_scope:
@@ -843,11 +882,12 @@ class Pipeline:
         # and only the failed papers get the one retry, then become unsure.
         messages, good, last_errs, want = self.first_message(data), {}, {}, list(ids)
         for attempt in (1, 2):
-            verdicts, text, schema_errs = self._screen_reply(s, node, messages, who, batch_id)
+            verdicts, text, schema_errs = self._screen_reply(s, node, messages, who, batch_id, prompt)
             last_errs = {**check(verdicts, want), **schema_errs}
             for v in verdicts:
                 if v.paper_id in want and v.paper_id not in last_errs and v.paper_id not in good:
-                    good[v.paper_id] = v.model_dump(mode="json")
+                    good[v.paper_id] = {**v.model_dump(mode="json"),
+                                        "quote": self.verbatim_quote(v.quote, papers[v.paper_id], v.basis)}
             want = [p for p in want if p not in good]
             if not want:
                 return good
@@ -866,12 +906,12 @@ class Pipeline:
                          "fallback": True}
         return good
 
-    def _screen_reply(self, s, node, messages, who, batch_id):
+    def _screen_reply(self, s, node, messages, who, batch_id, prompt=None):
         """One screener call: (verdicts, reply text, {paper_id or "*": schema problem}). A reply that fails the
         schema is parsed as plain JSON and each verdict validated on its own, after trimming a quote over 40 words
         and a rationale over 25 to their first words (a prefix of a verbatim quote is still verbatim, so the quote
         check still applies). Each trim is logged as a screener_fix event."""
-        parsed, text, errors = self._complete(s, node, messages, ScreeningOutput)
+        parsed, text, errors = self._complete(s, node, messages, ScreeningOutput, prompt)
         if parsed is not None and not errors:
             batch = {} if (parsed.batch_id, parsed.screener) == (batch_id, who) else {"*": "wrong batch_id or screener"}
             return list(parsed.decisions), text, batch
@@ -915,31 +955,45 @@ class Pipeline:
             c.update(authors=paper.get("authors") or [], doi=paper.get("doi"))
         return c
 
-    def _screen_ids(self, s, ids, crit, decisions, papers, batch_prefix, node="screen"):
-        version = crit["version"]
+    def _screen_ids(self, s, ids, crit, decisions, papers, batch_prefix, node="screen", was_included=()):
+        """Screen ids in batches (A, then B and C under OD6's adaptive rule) and combine. An exclude by A goes to
+        B outside the 20% sample too when A made it from a title alone, or when the paper is in was_included
+        (the partial re-screen: papers the previous version included, which the researcher saw in the set)."""
+        version, out_of_scope = crit["version"], self.out_of_scope(crit)
+        was_included = set(was_included)
         for b in range(0, len(ids), BATCH_SIZE):
             batch = ids[b:b + BATCH_SIZE]
             batch_id = f"t{s['turn']}-b{batch_prefix + b // BATCH_SIZE:02d}"
             votes = {"A": self._screener(s, node, "A", batch, crit, batch_id, papers)}
             for pid, v in votes["A"].items():
                 self._log_verdict(s, decisions, pid, v, version, "A")
-            # adaptive sampling (OD6): B and C see A's includes and unsures plus a seeded 20% of its excludes
+            # adaptive sampling (OD6): B and C see A's includes and unsures plus a seeded 20% of its excludes.
+            # Every other exclude A made from a title alone (titles are the weakest evidence and cheap to screen),
+            # or of a paper the previous version included (dropping a paper the researcher saw in the set
+            # shouldn't rest on one screener), also goes to B; C sees it too only when B doesn't also exclude
+            # it, and then the three combine.
             excl = [p for p in batch if votes["A"][p]["verdict"] == "exclude"]
             sample = random.Random(batch_id).sample(excl, round(len(excl) * SAMPLE_EXCLUDES)) if excl else []
             second = [p for p in batch if votes["A"][p]["verdict"] != "exclude"] + sample
-            for who in ("B", "C"):
-                if second:
-                    votes[who] = self._screener(s, node, who, second, crit, batch_id, papers)
-            if any(votes[w][p]["verdict"] != "exclude" for w in ("B", "C") if w in votes for p in sample):
+            to_b = [p for p in excl if p not in sample and (papers[p]["seen_level"] == "title" or p in was_included)]
+            votes["B"] = self._screener(s, node, "B", second + to_b, crit, batch_id, papers) \
+                if second or to_b else {}
+            to_c = second + [p for p in to_b if votes["B"][p]["verdict"] != "exclude"]
+            votes["C"] = self._screener(s, node, "C", to_c, crit, batch_id, papers) if to_c else {}
+            if any(votes[w][p]["verdict"] != "exclude" for w in ("B", "C") for p in sample):
                 rest = [p for p in excl if p not in sample]
                 for who in ("B", "C"):
-                    if rest:
-                        votes[who].update(self._screener(s, node, who, rest, crit, batch_id, papers))
+                    more = [p for p in rest if p not in votes[who]]
+                    if more:
+                        votes[who].update(self._screener(s, node, who, more, crit, batch_id, papers))
             for pid in batch:
-                if "B" in votes and pid in votes["B"]:
+                if pid in votes["B"] and pid in votes["C"]:
                     for who in ("B", "C"):
                         self._log_verdict(s, decisions, pid, votes[who][pid], version, who)
-                    self._combine(s, decisions, pid, {w: votes[w][pid] for w in ("A", "B", "C")}, version)
+                    self._combine(s, decisions, pid, {w: votes[w][pid] for w in ("A", "B", "C")}, version,
+                                  out_of_scope)
+                elif pid in votes["B"]:                 # an exclude B also made (title-only or was included)
+                    self._log_verdict(s, decisions, pid, votes["B"][pid], version, "B")
         return decisions
 
     def _log_verdict(self, s, decisions, pid, v, version, who):
@@ -947,20 +1001,32 @@ class Pipeline:
         self.add_decision(s, decisions, "node:screen", paper_id=pid, criteria_version=version,
                           actor=f"screener:{who}", quote_verified=True, **fields)
 
-    def _combine(self, s, decisions, pid, v, version):
+    def _combine(self, s, decisions, pid, v, version, out_of_scope: set[str] | None = None):
         """A unanimous vote is final (the contract rule); any split is unsure and goes to resolve. The combiner
         never overrides a unanimous vote. A title-only paper can't arrive here as an include: the screener
         check rejects that (one retry, then unsure), so a unanimous exclude from the title stands. A unanimous
-        include in an out-of-scope category is recorded as it is; regrouping it by scope comes in P2."""
+        include in an out-of-scope category is recorded as it is; apply_scope then excludes it. An include or
+        unsure takes the category at least two screeners chose (combined_category), so one screener alone
+        can't put it out of scope; an exclude keeps its decider's category, which goes with its criterion (the
+        scope criterion needs an out-of-scope one). out_of_scope defaults to what _screen_ids passes: the
+        version's categories, overridden by the log's rule (out_of_scope)."""
         verdicts = {w: v[w]["verdict"] for w in "ABC"}
         final = verdicts["A"] if len(set(verdicts.values())) == 1 else "unsure"
         a = v["A"]
         rationale = f"Votes A/B/C: {'/'.join(verdicts[w] for w in 'ABC')}."
         decider = next((v[w] for w in "ABC" if v[w]["verdict"] == final), a)
+        if final == "exclude":
+            category = decider.get("category_id")
+        else:
+            if out_of_scope is None:                   # as _screen_ids builds it: the version, then the log's rule
+                crit = next((c for c in s.get("criteria") or [] if c["version"] == version), None)
+                out_of_scope = self.out_of_scope(crit) if crit else {k for k, ok in self.scope_now().items()
+                                                                     if not ok}
+            category = combined_category({w: v[w].get("category_id") for w in "ABC"}, out_of_scope)
         self.add_decision(s, decisions, "node:screen", paper_id=pid, criteria_version=version, actor="combiner",
                           verdict=final, criterion_id=decider.get("criterion_id") if final == "exclude" else None,
                           quote=decider["quote"], basis=decider["basis"], quote_verified=True,
-                          category_id=decider.get("category_id"), rationale=rationale, votes=verdicts)
+                          category_id=category, rationale=rationale, votes=verdicts)
 
     def screen(self, s):
         """Papers included under the previous version are checked only against the added or changed criteria (the
@@ -972,20 +1038,56 @@ class Pipeline:
         partial = [p for p in s.get("partial") or [] if p not in decided and p in s["papers"]]
         if partial and s.get("partial_criteria"):
             only = {**crit, "criteria": [c for c in crit["criteria"] if c["id"] in s["partial_criteria"]]}
-            decisions = self._screen_ids(s, partial, only, decisions, s["papers"], batch_prefix=30)
+            decisions = self._screen_ids(s, partial, only, decisions, s["papers"], batch_prefix=30,
+                                         was_included=partial)
         decided = latest_decisions(decisions, crit["version"])
         todo = [p for p in s["papers"] if p not in decided]
         decisions = self._screen_ids(s, todo, crit, decisions, s["papers"], batch_prefix=1)
         return {"decisions": decisions}
 
     # ---------- resolve ----------
+    def resolver_limits(self, s, crit: dict, prior: dict, decisions: list[dict], seen_before: dict,
+                        v: dict) -> dict:
+        """What code changes in a resolver verdict (§4.2, PR #16 review). The verdict's own fields come back
+        changed, or {} if nothing changes.
+        - Category: resolve keeps the screeners' category (the decision it resolves); with none, its own unless
+          that is out of scope. One resolver can't move a paper out of scope (the two-screener rule).
+        - A scope exclusion: topic scope was the screeners' call, so a resolver exclusion under the scope
+          criterion of a paper the screeners placed in scope is held as unsure.
+        - Two screeners: when at least two voted include (or exclude), resolve may overrule them only on new
+          explicit evidence: a quote from the full record (basis full) that isn't in the text the screeners saw.
+          Otherwise it's a judgement call, held as unsure, and the researcher decides it at G2 with the votes."""
+        out_of_scope = self.out_of_scope(crit)
+        category = prior.get("category_id")
+        if category is None and v.get("category_id") not in out_of_scope:
+            category = v.get("category_id")
+        out = {"category_id": category} if category != v.get("category_id") else {}
+        votes = prior.get("votes") or next((d.get("votes") for d in decisions if d["id"] == prior.get("carried_from")),
+                                           None) or {}
+        tally = list(votes.values())
+        majority = next((x for x in ("include", "exclude") if tally.count(x) >= 2), None)
+        held = None
+        if v["verdict"] == "exclude" and v.get("criterion_id") == self.scope_criterion(crit) \
+                and category not in out_of_scope:
+            held = f"Left for you: resolve would set it out of scope, but the screeners placed it in {category}."
+        elif majority and v["verdict"] not in ("unsure", majority):
+            seen_it = self.verbatim_quote(v["quote"], seen_before, seen_before["seen_level"]) is not None
+            if v["basis"] != "full" or seen_it:
+                held = (f"Left for you: resolve would {v['verdict']}, but two screeners voted {majority} and the "
+                        "full record adds no new evidence.")
+        if held:
+            out.update(verdict="unsure", rationale=held)
+        return out
+
     def resolve(self, s):
         crit, version = self.active(s), s["active_version"]
         papers, decisions, notes = dict(s["papers"]), list(s["decisions"]), list(s["notes"])
         exhausted = s["budget_exhausted"]
         decisions = self.apply_scope(s, decisions, crit, notes)     # no record is opened for an out-of-scope paper
-        todo = [p for p, d in latest_decisions(decisions, version).items()
+        latest = latest_decisions(decisions, version)
+        todo = [p for p, d in latest.items()
                 if d["verdict"] == "unsure" and d["actor"] in ("combiner", "screener:A", "carried") and not d.get("reason")]
+        todo = resolve_order(todo, latest, papers, cited_by_included(s["chased"], included_ids(decisions, version)))
         opened, left = [], []
         for pid in todo:
             if exhausted or self.room("full_record") <= 0:
@@ -1015,6 +1117,7 @@ class Pipeline:
             verdicts = self._screener(s, "resolve", "A", opened, crit, batch_id, papers)
             for pid, v in verdicts.items():
                 fields = {k: v[k] for k in ("verdict", "criterion_id", "quote", "basis", "category_id", "rationale")}
+                fields.update(self.resolver_limits(s, crit, latest[pid], decisions, s["papers"][pid], fields))
                 self.add_decision(s, decisions, "node:resolve", paper_id=pid, criteria_version=version,
                                   actor="resolver", quote_verified=True, **fields)
             decisions = self.apply_scope(s, decisions, crit, notes)
@@ -1097,7 +1200,8 @@ class Pipeline:
                     found = ("Journal version found" if prior["result"] == "superseded" else "Notice found")
                     self.add_decision(s, decisions, "code:status", paper_id=pid, criteria_version=version,
                                       actor="status", verdict="exclude", criterion_id=status_crit,
-                                      quote=words(s["papers"][pid]["title"], 40), basis="title", quote_verified=True,
+                                      quote=first_words(s["papers"][pid]["title"], QUOTE_MAX_WORDS), basis="title",
+                                      quote_verified=True,
                                       category_id=None, rationale=f"{found}: {prior['evidence_id']} "
                                                                   f"(status checked on turn {prior['checked_turn']}).")
                 continue
@@ -1108,7 +1212,8 @@ class Pipeline:
                 if status_crit:
                     self.add_decision(s, decisions, "code:status", paper_id=pid, criteria_version=version,
                                       actor="status", verdict="exclude", criterion_id=status_crit,
-                                      quote=words(s["papers"][pid]["title"], 40), basis="title", quote_verified=True,
+                                      quote=first_words(s["papers"][pid]["title"], QUOTE_MAX_WORDS), basis="title",
+                                      quote_verified=True,
                                       category_id=None, rationale=f"Journal version found: {superseded[pid]}.")
             elif pid in flagged:
                 nid, ntitle, method = flagged[pid]
@@ -1120,7 +1225,8 @@ class Pipeline:
                 if status_crit:
                     self.add_decision(s, decisions, "code:status", paper_id=pid, criteria_version=version,
                                       actor="status", verdict="exclude", criterion_id=status_crit,
-                                      quote=words(s["papers"][pid]["title"], 40), basis="title", quote_verified=True,
+                                      quote=first_words(s["papers"][pid]["title"], QUOTE_MAX_WORDS), basis="title",
+                                      quote_verified=True,
                                       category_id=None, rationale=f"Notice found: {nid}.")
             elif pid in per_paper:
                 check = StatusCheck(paper_id=pid, checked_turn=s["turn"], result="no_notice_found", method="get_citations")

@@ -43,10 +43,9 @@ class TestScreenersSeeTheVenue(unittest.TestCase):
         self.assertTrue(title_only and all(c["venue"] is None for c in title_only))   # citation lists give no venue
 
     def test_the_prompt_says_how_to_use_it(self):
-        text = PROMPTS["screen"]
-        for part in ("venue", "peer-reviewed journal article", "the venue is not quotable", "quotes the title"):
-            self.assertIn(part, text)
-        self.assertIn("venue included", PROMPTS["resolve"])
+        for node in ("screen", "screen_recall", "resolve"):                # every screening role
+            for part in ("venue", "peer-reviewed journal article", "the venue is not quotable", "quotes the title"):
+                self.assertIn(part, PROMPTS[node], node)
 
     def test_an_exclusion_judged_from_the_venue_quotes_the_title_and_passes(self):
         def criteria(req):

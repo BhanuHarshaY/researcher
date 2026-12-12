@@ -84,11 +84,14 @@ These need team agreement before the freeze. DESIGN.md §12 logs them (the
 
 ## Open questions
 
-- **How code spots a one-paper "add this paper?" card.** §3.3 has no field for
-  it, and the agent doesn't build that card yet (`why_not` in
-  `harness/agents/proposed/nodes.py`). Until it does, any paper-set card with
-  exactly one paper item counts. A `purpose` field on the gate would be
-  cleaner, but that is an interface change.
+- **How code spots a one-paper "add this paper?" card. Resolved (11 Dec):** no
+  `purpose` field is needed. Since PR #13 (`feat/agents-orchestration`), the
+  agent builds this card when a why-not check finds a paper eligible
+  (`add_paper_gate` in `harness/agents/proposed/gates.py`), with exactly one
+  paper item. A normal paper-set card lists every paper screened under the
+  criteria version, so "a paper-set card with exactly one paper item" picks
+  out the add card. Only a review that screened a single paper would also
+  match, and no case does.
 - **`checkable_at` on `add_criterion`.** The contracts require it, and the
   plan card doesn't show it. The rules tell the simulated user to pick
   `snippet` unless a criterion needs the full text. The agent could set it

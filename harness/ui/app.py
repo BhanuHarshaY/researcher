@@ -9,11 +9,13 @@ Two views, picked in the sidebar:
   card shows the GateResponse it would send.
 
     streamlit run harness/ui/app.py
-    streamlit run harness/ui/app.py -- --case case1_systematic_review --agent proposed --provider anthropic
+    streamlit run harness/ui/app.py -- --case case1_systematic_review --agent proposed --provider anthropic --study-session 2
     streamlit run harness/ui/app.py -- --gates path/to/gate_messages.json
 
---case, --agent and --provider only preselect the setup page; the person
-running the study confirms them there before starting.
+--case, --agent, --provider and --study-session only preselect the setup
+page; the person running the study confirms them there before starting. The
+study session has no default: it must be picked every time, and
+--study-session preselects only the first session after the server starts.
 
 One participant session per server process (DESIGN.md §3.4).
 """
@@ -47,6 +49,9 @@ def parse_args(argv):
     parser.add_argument("--provider", choices=PROVIDERS,
                         help="the provider selected on the setup page (default: fake for the proposed agent). "
                              "The setup page can still change all three before a session starts.")
+    parser.add_argument("--study-session", choices=["none", "1", "2"],
+                        help="the user-study session selected on the setup page: 1, 2, or none (not a study "
+                             "session). Without it the setup page asks; session 2 adds the comparison question.")
     return parser.parse_known_args(argv)[0]
 
 
@@ -70,7 +75,8 @@ def main():
                         disabled=session_open(),
                         help="Gate preview is off while a session is open")
     if view == "Session":
-        render_session_page({"case": args.case, "agent": args.agent, "provider": args.provider})
+        render_session_page({"case": args.case, "agent": args.agent, "provider": args.provider,
+                             "study_session": args.study_session})
     else:
         preview(args)
 

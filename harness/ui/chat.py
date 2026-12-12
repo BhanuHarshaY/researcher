@@ -18,21 +18,22 @@ import threading
 import streamlit as st
 
 from harness.config import CASES_DIR, MAX_TOOL_CALLS, MAX_USER_TURNS, PROVIDERS, load_models, resolve_models
+from harness.survey import addendum as study_addendum
 from harness.survey.survey import LIKERT, LIKERT_MAX, LIKERT_MIN, NASA_TLX
 
 from .cards import render_gate_card, restore_response, submitted_response
+from .record_view import gate_context, render_record
 from .session import DONE, UISession, turn_activity
+from .survey_form import CHOICE_LABELS, SKIP, STUDY_SESSION_ARGS, STUDY_SESSIONS, TLX_CHOICES, survey_answers
 
 GATE_PREFIXES = ("gplan-", "gpaper_set-")
 PAID_PROVIDERS = {"anthropic", "gemini"}
-SKIP = "Skip"
-TLX_CHOICES = list(range(0, 101, 5))
 
 
 # ---------- the one session of this server process ----------
 @st.cache_resource
 def _shared() -> dict:
-    return {"state": None, "lock": threading.RLock()}
+    return {"state": None, "lock": threading.RLock(), "started": 0}
 
 
 def _state() -> dict | None:
@@ -99,13 +100,24 @@ def _setup(defaults: dict) -> None:
         st.write(spec.get("goal", "").strip())
         st.caption(f"The first message is fixed and is sent for you. Then type your messages. "
                    f"Send {DONE} when you are finished. At most {MAX_USER_TURNS} messages.")
-    if st.button("Start session", type="primary"):
+    sessions = list(STUDY_SESSIONS)
+    # --study-session preselects only the server's first session: the next participant's session
+    # number is different, so it is picked again (no stale preset to forget).
+    preset = STUDY_SESSION_ARGS.get(str(defaults.get("study_session"))) if not _shared()["started"] else None
+    study = st.radio("User study (required)", sessions, horizontal=True,
+                     index=sessions.index(preset) if preset else None,
+                     help="Recorded in survey.json. Study session 2 adds the comparison question "
+                          "(study addendum) after the survey.")
+    if study is None:
+        st.caption("Pick the study session before starting: it decides whether the comparison question is asked.")
+    if st.button("Start session", type="primary", disabled=study is None):
         with _lock():
             shared = _shared()
             if shared["state"] is None:  # another tab may have started one meanwhile
+                shared["started"] += 1
                 _clear_gate_state()
                 shared["state"] = {
-                    "session": UISession(case, agent, models).start(),
+                    "session": UISession(case, agent, models, study_session=STUDY_SESSIONS[study]).start(),
                     "history": [], "waiting": False, "closed": False, "survey": None, "finished": None,
                     "stopping": False, "case": case, "agent": agent, "provider": provider, "version": 0,
                 }
@@ -161,7 +173,7 @@ def _history(state: dict) -> None:
                 continue
             with st.chat_message("assistant"):
                 st.caption("The agent needs your approval before it goes on")
-                render_gate_card(item["gate"])
+                render_gate_card(item["gate"], context=gate_context(state["session"].run_dir, item["gate"]))
         elif kind == "closed":
             st.info(f"The session reached the limit of {MAX_USER_TURNS} messages.")
 
@@ -196,28 +208,6 @@ def _poll() -> None:
 
 
 # ---------- survey (DESIGN.md §3.4, §8, OD16) ----------
-def survey_answers(participant_id: str, tlx: dict, likert: dict) -> tuple[dict | None, list[str]]:
-    """The form's values -> the answers UISession saves, or the problems to fix.
-    Every question needs an answer; "Skip" is an answer and is saved as None."""
-    problems = []
-    pid = (participant_id or "").strip()
-    if not pid:
-        problems.append("Participant ID")
-    for key, label, *_ in NASA_TLX:
-        if tlx.get(key) is None:
-            problems.append(label)
-    for n, *_ in LIKERT:
-        if likert.get(n) is None:
-            problems.append(f"Statement {n}")
-    if problems:
-        return None, problems
-    return {
-        "participant_id": pid,
-        "nasa_tlx": {k: None if v == SKIP else int(v) for k, v in tlx.items()},
-        "likert": {n: None if v == SKIP else int(v) for n, v in likert.items()},
-    }, []
-
-
 def _survey(state: dict) -> None:
     with st.container(border=True):
         st.markdown("**Session finished. Thank you!** Please answer the short survey (about 3 minutes).")
@@ -235,9 +225,17 @@ def _survey(state: dict) -> None:
             for n, _construct, text, _rev in LIKERT:
                 likert[n] = st.radio(f"{n}. {text}", list(range(LIKERT_MIN, LIKERT_MAX + 1)) + [SKIP],
                                      index=None, horizontal=True, key=f"survey-likert-{n}")
+            addendum = None
+            if state["survey"].get("study_session") == 2:
+                st.markdown("**One more question**, comparing your two sessions.")
+                choice = st.radio(study_addendum.QUESTION, CHOICE_LABELS + [SKIP], index=None,
+                                  key="survey-addendum-choice")
+                reason = st.text_area(study_addendum.REASON, key="survey-addendum-reason")
+                skip_reason = st.checkbox("Skip the why question", key="survey-addendum-skip-reason")
+                addendum = {"choice": choice, "reason": reason, "skip_reason": skip_reason}
             submitted = st.form_submit_button("Submit survey", type="primary")
         if submitted:
-            answers, missing = survey_answers(pid, tlx, likert)
+            answers, missing = survey_answers(pid, tlx, likert, addendum)
             if missing:
                 st.error("Please answer (or Skip): " + ", ".join(missing))
                 return
@@ -328,11 +326,22 @@ def render_session_page(defaults: dict | None = None) -> None:
     _forward_gate_answers(state)
     st.session_state["ui_seen"] = state["version"]
     _sidebar(state)
-    _history(state)
-    _poll()
-
-    if state["survey"]:
-        _survey(state)
-    if state["finished"]:
-        _finished(state["finished"])
+    # Only the proposed agent keeps a review record; the baseline shows the chat alone (OD13).
+    if state["agent"] == "proposed":
+        chat, review = st.tabs(["Chat", "Review record"])
+    else:
+        chat, review = st.container(), None
+    with chat:
+        _history(state)
+        _poll()
+        if state["survey"]:
+            _survey(state)
+        if state["finished"]:
+            _finished(state["finished"])
+    if review is not None:
+        live = not (state["finished"] or state["stopping"])
+        attention = ("The agent is waiting for your approval in the **Chat** tab." if live and _open_gate(state) else
+                     "The session is over: the survey is in the **Chat** tab." if state["survey"] else None)
+        with review:
+            render_record(state["session"].run_dir, state["case"], state["agent"], attention)
     _chat_input(state)
