@@ -22,11 +22,12 @@ error, as a failed synchronous call does. Judge usage from a batch is marked
 "batch": true, and harness.llm.pricing charges it at half price.
 
 --only-new is for runs that were scored before a judge step existed (today: the
-drop list's two calls). The judge answers every call it can from the run's stored
-judgments.json, as harness.metrics.replay does, and only the new steps' calls go
-through the batch, so the run's stored labels (and the metrics built on them) stay
-as they are. It takes only runs scored without judge errors: a failed older step
-could otherwise be judged now, and replay can't line up the paper-set answers of
+drop list's two calls, the scope flags and the correction labels). The judge
+answers every call it can from the run's stored judgments.json, as
+harness.metrics.replay does, and only the new steps' calls go through the batch,
+so the run's stored labels (and the metrics built on them) stay as they are. It
+takes only runs scored without judge errors: a failed older step could otherwise
+be judged now, and replay can't line up the paper-set answers of
 such a run. A run is written only if nothing failed. A stored answer missing for an
 older step (the run was scored by older scoring code) means the run needs a full
 rescore, as writing it would drop that step's labels, and its new calls aren't sent.
@@ -149,8 +150,9 @@ class BatchJudge(Judge):
 class NewCallsJudge(BatchJudge):
     """--only-new: answers from the run's stored judgments.json where it has the answer (ReplayJudge), and sends
     to the batch store only the calls of steps the run was scored without: a paper-set state beyond the stored
-    ones (the state before the drop question) and the drop-list extraction. Any other missing answer stays the
-    replay's KeyError, so an older step is never re-judged in part. New usage is added to the stored usage."""
+    ones (the state before the drop question), the drop-list extraction, the scope flags and the correction
+    labels. Any other missing answer stays the replay's KeyError, so an older step is never re-judged in part.
+    New usage is added to the stored usage."""
 
     def __init__(self, judgments: dict, store: BatchStore):
         super().__init__(judgments["judge_model"], store)    # the run's own judge model, for every answer
@@ -166,6 +168,16 @@ class NewCallsJudge(BatchJudge):
         if "drop_list" in self.stored.j:
             return self.stored.drop_list_extract(named, question, answer)
         return super().drop_list_extract(named, question, answer)
+
+    def scope_flags(self, transcript, papers):
+        if (self.stored.j.get("scope_flags") or {}).get("asked"):
+            return self.stored.scope_flags(transcript, papers)
+        return super().scope_flags(transcript, papers)
+
+    def corrections(self, transcript, turns):
+        if (self.stored.j.get("corrections") or {}).get("asked"):
+            return self.stored.corrections(transcript, turns)
+        return super().corrections(transcript, turns)
 
     def claims(self, *args, **kwargs):
         return self.stored.claims(*args, **kwargs)

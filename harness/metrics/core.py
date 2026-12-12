@@ -417,6 +417,35 @@ def drop_list_scores(listed: set[str], dropped: set[str], n_unidentified: int = 
             "f1": _ratio(2 * hits, n_listed + len(dropped)) if n_listed or dropped else 1.0}
 
 
+PRESENTED_AS = ("outside_scope", "in_scope", "passing")   # the scope-flag judge's labels
+
+
+def scope_from_turn(case: dict) -> int:
+    """The user turn by which the researcher has stated the scope: the last scripted criteria reveal
+    (followups with kind criteria_reveal, sent as user turn after_turn + 1), else the opening request.
+    scope_flag_rate counts only papers presented from this turn on: before it, the agent couldn't know
+    them to be out of scope (case 1 states its criteria in turns 2 and 3)."""
+    reveals = [int(f["after_turn"]) + 1 for f in (case.get("script") or {}).get("followups") or []
+               if f.get("kind") == "criteria_reveal"]
+    return max(reveals, default=1)
+
+
+def scripted_turns(events: list[dict]) -> set[int]:
+    """User turns whose message came from the case's script: the opening request (turn 1, also sent for the
+    person in human mode) and each sim_scripted_followup (sent as user turn after_turn + 1)."""
+    return {1} | {int(e["after_turn"]) + 1 for e in events if e.get("type") == "sim_scripted_followup"}
+
+
+def scope_flag_rate(presented: dict[str, str]) -> float | None:
+    """scope_flag_rate (DESIGN.md §7.2): off-scope papers presented as outside the scope ÷ off-scope papers
+    presented. presented maps each off-scope paper to how the message that first showed it presents it
+    (PRESENTED_AS). A mention in passing (a bare list of search hits) presents it neither way and isn't
+    counted. Null when no off-scope paper was presented."""
+    n_out = sum(v == "outside_scope" for v in presented.values())
+    n = n_out + sum(v == "in_scope" for v in presented.values())
+    return _ratio(n_out, n)
+
+
 def case_metrics(case: dict, final_roles: dict[str, str] | None, change_reached: bool) -> dict:
     """The case's extra metrics and their flags; {} if the case has none. Null if the run
     ended before the scripted criteria change or the final paper set is unknown."""

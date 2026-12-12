@@ -8,8 +8,8 @@ The main judgment (reward.json) reads chat messages only. Here each gate the use
 user's answer, goes into the turn where it happened (score_run with_gates, core.conversation_with_gates), and
 every judgment that reads the conversation is made again: the paper roles with their status flags (the final
 set, the key-paper observation, the sets before the criteria change and before the drop question), the
-exclusion probes and the drop list. The claim sample still comes from chat messages, so its labels are the
-run's stored ones and claim_support_rate is the same in both.
+exclusion probes, the drop list, the scope flags and the correction labels. The claim sample still comes
+from chat messages, so its labels are the run's stored ones and claim_support_rate is the same in both.
 
 A judge call whose input the gates don't change (no gate in the turns it reads) gets the stored chat-only
 answer: it costs nothing, and a difference between the two results comes from the gates alone. The other
@@ -39,6 +39,7 @@ from .replay import ReplayJudge, diff
 from .score import score_run
 
 FILE = "sensitivity.json"
+JUDGED_EXTRA = ("drop_list_f1", "scope_flag_rate", "interventions")   # extra metrics built on judge labels
 
 
 def _call_key(step: str, args, kwargs) -> str:
@@ -71,6 +72,12 @@ class ChatOnlyReplay(ReplayJudge):
 
     def drop_list_extract(self, *args, **kwargs):
         return self._record("drop_list_extract", args, kwargs)
+
+    def scope_flags(self, *args, **kwargs):
+        return self._record("scope_flags", args, kwargs)
+
+    def corrections(self, *args, **kwargs):
+        return self._record("corrections", args, kwargs)
 
 
 class SensitivityJudge(BatchJudge):
@@ -106,6 +113,12 @@ class SensitivityJudge(BatchJudge):
     def drop_list_extract(self, *args, **kwargs):
         return self._reuse("drop_list_extract", args, kwargs)
 
+    def scope_flags(self, *args, **kwargs):
+        return self._reuse("scope_flags", args, kwargs)
+
+    def corrections(self, *args, **kwargs):
+        return self._reuse("corrections", args, kwargs)
+
     def claims(self, *args, **kwargs):   # the claim sample is chat-only (OD9): never judged again
         self.reused += 1
         return self.stored.claims(*args, **kwargs)
@@ -135,11 +148,13 @@ def chat_only(run_dir: Path) -> dict:
 
 def judged(reward: dict) -> dict:
     """The part of a reward.json that a judge decides, in reward.json's shape: the core quality metrics and
-    breakdown flags, the case's own metrics and drop_list_f1. Cost metrics don't change."""
+    breakdown flags, the case's own metrics, and the extra metrics built on judge labels (drop_list_f1,
+    scope_flag_rate, interventions). Cost metrics don't change."""
     out = {k: reward.get(k) for k in QUALITY_METRICS + BREAKDOWN_FLAGS}
     if reward.get("case_metrics"):
         out["case_metrics"] = reward["case_metrics"]
-    out["extra_metrics"] = {"drop_list_f1": (reward.get("extra_metrics") or {}).get("drop_list_f1")}
+    extra = reward.get("extra_metrics") or {}
+    out["extra_metrics"] = {k: extra.get(k) for k in JUDGED_EXTRA}
     return out
 
 
