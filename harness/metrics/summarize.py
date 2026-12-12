@@ -18,7 +18,7 @@ import statistics
 import sys
 from pathlib import Path
 
-from .names import BREAKDOWN_FLAGS, COST_METRICS, QUALITY_METRICS
+from .names import BREAKDOWN_FLAGS, COST_METRICS, EXTRA_METRICS, QUALITY_METRICS
 
 RUNS_DIR = Path(__file__).resolve().parents[2] / "runs"
 
@@ -95,6 +95,10 @@ def summarize(runs: list[dict]) -> dict:
     if extra_names:
         out["case_metrics"] = case_metrics
         out["case_breakdowns"] = case_breakdowns
+    # DESIGN.md §7.2 extra metrics (reward.json "extra_metrics"), when the runs were scored with them.
+    if any(r["reward"].get("extra_metrics") for r in runs):
+        out["extra_metrics"] = {k: _stats([(r["reward"].get("extra_metrics") or {}).get(k) for r in runs])
+                                for k in EXTRA_METRICS}
     return out
 
 
@@ -117,6 +121,13 @@ def to_markdown(case: str, agent: str, mode: str, s: dict, runs: list[dict]) -> 
     lines += ["", "## Breakdowns", "", "| Breakdown | Runs flagged |", "|---|---|"]
     for b, c in s["breakdowns"].items():
         lines.append(f"| `{b}` | {c['runs_flagged']} of {c['n']} |" if c["n"] else f"| `{b}` | n/a |")
+    if s.get("extra_metrics"):
+        lines += ["", "## Extra metrics", "",
+                  "DESIGN.md §7.2 metrics from the run files (`extra_metrics`); not core metrics.", "",
+                  "| Metric | Mean | SD | Min | Max | n |", "|---|---|---|---|---|---|"]
+        for m, st in s["extra_metrics"].items():
+            lines.append(f"| `{m}` | {_fmt(st['mean'])} | {_fmt(st['sd'])} | {_fmt(st['min'])} | "
+                         f"{_fmt(st['max'])} | {st['n']} |")
     extra = list(s.get("case_metrics") or {}) + list(s.get("case_breakdowns") or {})
     if extra:
         lines += ["", "## Case-specific metrics", "",

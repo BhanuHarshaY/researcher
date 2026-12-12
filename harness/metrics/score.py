@@ -22,6 +22,7 @@ import yaml
 from ..config import CASES_DIR, load_models
 from ..tools.mock_search import BM25, SNIPPET_CHARS, MockSearch
 from . import core
+from .extra import extra_metrics
 from .judge import Judge, format_transcript
 from .names import COST_METRICS
 
@@ -463,6 +464,8 @@ def score_run(run_dir: str | Path, judge: Judge | None = None, cost: dict | None
         reward["case_metrics"] = extra
     j["included_ids"] = sorted(core.included_set(final_roles)) if final_roles is not None else None
     j["judge_usage"] = judge.usage
+    # DESIGN.md §7.2 metrics from the run files (gates, empty replies, cost), for both agents.
+    reward["extra_metrics"] = extra_metrics(events, judge_usage=judge.usage, judge_model=judge.model)
     return reward, j
 
 

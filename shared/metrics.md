@@ -222,6 +222,27 @@ requires that threshold.
 change. `post_change_recall` also counts the eligible papers the agent should
 have added after it. Only case 3 uses it (threshold 0.6).
 
+### Extra metrics (DESIGN.md §7.2)
+
+Scoring also writes these under a separate `extra_metrics` key, for both
+agents (`harness/metrics/extra.py`). They come from the run files alone, with
+no judge calls. The baseline has no gates, so its gate metrics are 0.
+
+| Name | Definition |
+|---|---|
+| `gate_count` | Gates shown to the user (`gate_request` events) |
+| `gate_rounds` | Gate answers given, second rounds included: the "gate interactions" target (≤ ~8) |
+| `gate_edits` | Gate answers that changed something (action `edit`), outline edits included |
+| `gate_items_shown` | Items shown across gates: criteria, categories, queries, papers and outline sections (reading load) |
+| `gate_time_s` | Time a person spent answering gates; `null` when no person answered (sim mode) |
+| `empty_replies` | Agent messages with no text |
+| `cost_usd` | Agent + sim user + judge, from token usage × `prices_usd_per_mtok`; the same total as `cost.json`. `null` when a model has no price |
+
+Gates the agent approves by itself (the per-turn gate limit, or the round
+limit) aren't shown to the user, so they aren't counted. The §7.2 metrics that
+need judge labels (`interventions`, `drop_list_f1`, `scope_flag_rate`,
+`report_preference`) and `first_map_overlap` are not computed yet.
+
 ## Summary metrics (`summary.json`, `summary.md`)
 
 `python -m harness.metrics.summarize --case <case> [--agent baseline] [--mode sim] [--last 5]`
@@ -234,6 +255,8 @@ aggregates the runs in `runs/<case>/<agent>/<mode>/`:
 - **Each `bd_*`:** how many runs showed it, out of the runs where it applies.
 - **Case-specific metrics:** the same statistics and flag counts, in a separate
   `case_metrics` / `case_breakdowns` block and table.
+- **Extra metrics:** the same statistics, in an `extra_metrics` block and
+  table, when the runs were scored with them.
 
 ## Rescoring
 
