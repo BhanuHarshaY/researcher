@@ -22,6 +22,7 @@ from harness.survey import addendum as study_addendum
 from harness.survey.survey import LIKERT, LIKERT_MAX, LIKERT_MIN, NASA_TLX
 
 from .cards import render_gate_card, restore_response, submitted_response
+from .record_view import gate_context, render_record
 from .session import DONE, UISession, turn_activity
 from .survey_form import CHOICE_LABELS, SKIP, STUDY_SESSION_ARGS, STUDY_SESSIONS, TLX_CHOICES, survey_answers
 
@@ -172,7 +173,7 @@ def _history(state: dict) -> None:
                 continue
             with st.chat_message("assistant"):
                 st.caption("The agent needs your approval before it goes on")
-                render_gate_card(item["gate"])
+                render_gate_card(item["gate"], context=gate_context(state["session"].run_dir, item["gate"]))
         elif kind == "closed":
             st.info(f"The session reached the limit of {MAX_USER_TURNS} messages.")
 
@@ -325,11 +326,22 @@ def render_session_page(defaults: dict | None = None) -> None:
     _forward_gate_answers(state)
     st.session_state["ui_seen"] = state["version"]
     _sidebar(state)
-    _history(state)
-    _poll()
-
-    if state["survey"]:
-        _survey(state)
-    if state["finished"]:
-        _finished(state["finished"])
+    # Only the proposed agent keeps a review record; the baseline shows the chat alone (OD13).
+    if state["agent"] == "proposed":
+        chat, review = st.tabs(["Chat", "Review record"])
+    else:
+        chat, review = st.container(), None
+    with chat:
+        _history(state)
+        _poll()
+        if state["survey"]:
+            _survey(state)
+        if state["finished"]:
+            _finished(state["finished"])
+    if review is not None:
+        live = not (state["finished"] or state["stopping"])
+        attention = ("The agent is waiting for your approval in the **Chat** tab." if live and _open_gate(state) else
+                     "The session is over: the survey is in the **Chat** tab." if state["survey"] else None)
+        with review:
+            render_record(state["session"].run_dir, state["case"], state["agent"], attention)
     _chat_input(state)
