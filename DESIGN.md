@@ -1341,6 +1341,7 @@ to an old one. Until Dec 2, owners may adjust their "owner default" decisions
 | 10 Dec 2026 | Scope (below): one rule for a category's scope, shared by the agent and the interface (`harness/scope.py`); a scope criterion in every version with categories, and out-of-scope papers excluded under it by a user decision. Also a `route` trajectory event and UTF-8 run files in `harness/recorder.py` | Orchestration (Phase 1, task P2): out-of-scope papers must be excludes to be listed as outside scope | Pending team review |
 | 10 Dec 2026 | Screener replies checked paper by paper (below): a reply that fails the schema is salvaged verdict by verdict, over-long quotes and rationales are trimmed and logged as `screener_fix`, and only failed papers are retried; screeners also see the venue | Recall (Phase 1, task P3 part A): one over-long quote voided a 19-paper resolve batch on dev1 | Pending team review |
 | 10 Dec 2026 | Steering (below): when re-search runs (a facet criterion added or changed, a request for missed papers, or a G1 facet edit, re-planned in round 2); the partial re-screen picked when G1 approves, with unsure papers carried; the researcher's own decisions stand; the paper-set diff | Steering (Phase 1, task P3 part B) | Pending team review |
+| 10 Dec 2026 | Synthesis (below): the claim checker's own reply schema, validated claim by claim with one retry, and unchecked claims kept and counted; rewrites made by the checker in the same reply; what counts as a confusable neighbour; draft claims checked one by one; the appendix's added counts | Synthesis (Phase 1, task P4): 12–14 claim-check replies per Gemini run came back with no check | Pending team review |
 
 ### 2 Dec 2026: Contracts v1 clarifications
 
@@ -1842,3 +1843,77 @@ unchanged.
    the code-made answer (the facts, one per line). The `answer_from_log`
    prompt gains one sentence asking for the two groups.
    `RunLog.paper_set_diff()` computes it from `log.jsonl`.
+
+### 10 Dec 2026: Synthesis (§4.4)
+
+**Status: pending team review** (`feat/agents-synthesis`, task P4). These are
+where the code goes beyond or departs from §4.4. The contracts are unchanged:
+every claim is still logged as a `Claim`.
+
+1. **The checker's reply.** `claim_check` no longer returns the
+   `ClaimCheckOutput` contract, where `check` and `outcome` are optional. Gemini
+   echoed the claims back without them, and those claims were kept unchecked.
+   It now returns `ClaimCheckReply` (`harness/agents/proposed/schemas.py`).
+   Each claim has only its `id`, a `check` (verdict, correct_id, compared_with
+   and rationale), an `outcome` and a `rewrite`, and every field is required.
+   Code builds and logs the `Claim`.
+2. **Validation, claim by claim.** The checker works in batches of at most 10
+   claims, split by section. Code checks each claim on its own:
+   - supported and not_a_claim are kept; unsupported and misattributed are
+     rewritten or removed, never kept;
+   - correct_id is set exactly for misattributed, and it must be a neighbour
+     shown for that claim that the claim doesn't already cite;
+   - compared_with is cut down to the ids that were shown.
+
+   Valid checks are kept. One retry asks only for the claims without a valid
+   check. **A claim still unchecked after that is kept as drafted** (§4.4 is
+   silent on this). It is logged with no check and the note `unchecked`, and
+   the appendix counts it.
+3. **What the checker sees.** For each claim: the claim and its linked text,
+   both filled in by code. For each cited paper: its full seen text, which a
+   rewrite needs, plus its neighbours' text. It never sees `pairs`, labels,
+   status results or screening decisions (F7). Its prompt was written from
+   §4.4 alone.
+4. **Rewrites (one round).** The checker writes a rewrite in the same reply,
+   with no separate call.
+   - A rewrite may cite only papers the claim already cited: the cited paper's
+     own finding for misattributed, its evidence for unsupported.
+   - It must pass the same code checks as a drafted claim, the contract's
+     included (inline `[id]` citations match `cited_ids`). If it fails, the
+     claim is removed and the reason goes in its note.
+   - A rewritten claim has revision 1, outcome `rewritten`, and the note
+     "rewritten from: …". It isn't checked again.
+5. **Confusable neighbours, by code.** For each cited paper:
+   - up to 3 papers with the same first author, from any record seen, excluded
+     ones included (authors are known only from full records);
+   - the 2 most similar papers in the approved set, by BM25 over title and
+     abstract (or snippet), using the mock search's BM25 class on the agent's
+     own seen text;
+   - preprint–journal pairs in both directions, from the status check
+     (`superseded`) and from pairs whose authors weren't compared yet
+     (`preprint_pending`), excluded versions included.
+
+   Each neighbour comes with its title, why it is shown, and up to 4 passages
+   of seen text.
+6. **Draft checks, claim by claim.** The `Claim` contract already rejects:
+   - inline citations that don't match `cited_ids`;
+   - a cited paper with no linked evidence;
+   - a passage from another paper.
+
+   Code adds two checks: ids outside the approved set, and evidence that isn't
+   that paper's seen text. A paper's snippet now counts as seen text next to
+   its passages; before, a paper with passages couldn't link its snippet.
+   Rejected claims are asked for again once, then dropped and logged as
+   `llm_fallback`. A section with no valid claim gets the old minimal
+   fallback. Evidence text is filled in by code from the seen text. Outline
+   placement was already enforced (`apply_outline_edits`). A first-try claim
+   whose id isn't in the section's format (Gemini writes `c1`) isn't counted
+   as missing when the retry sends the claims back with proper ids.
+7. **The appendix** keeps §4.4's items and adds the screening counts, the paper
+   set's counts, the status flags and the checker's counts: claims drafted,
+   checked (kept, rewritten, removed) and unchecked. Removed claims aren't
+   listed (a §4.4 stretch item).
+8. **Prompts.** The `claim_check` prompt is new. The `draft` prompt gains one
+   sentence giving the claim id format (S1-c1, …): in every Gemini run, each
+   section's first draft used `c1` and needed the retry. As with the other
+   prompt changes since Dec 9, the prompt hash changes (F9).

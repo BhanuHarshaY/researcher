@@ -18,6 +18,7 @@ class State(TypedDict, total=False):
     outlines: list[dict]          # OutlineVersion (approved)
     coverage: dict | None         # CoverageReport
     claims: list[dict]            # Claim
+    claim_counts: dict | None     # the claim checker's counts for those claims (drafted, checked, kept, ...)
     chased: dict[str, list[str]]  # seed -> reference ids fetched
     citing: dict[str, list[str]]  # seed -> citing ids fetched by the chase (get_citations)
     expected_named: list[dict]    # papers the user named at G2 (expect_paper values), matched by coverage
@@ -61,7 +62,8 @@ class State(TypedDict, total=False):
 
 def initial_state() -> dict[str, Any]:
     return {"criteria": [], "active_version": None, "queries": [], "papers": {}, "decisions": [],
-            "status": {}, "paper_sets": [], "outlines": [], "coverage": None, "claims": [], "chased": {},
+            "status": {}, "paper_sets": [], "outlines": [], "coverage": None, "claims": [], "claim_counts": None,
+            "chased": {},
             "citing": {}, "expected_named": [], "preprint_pending": {}, "scope": {}, "sweeps_run": [], "notices": [],
             "preprint_checked": [], "messages": []}
 
