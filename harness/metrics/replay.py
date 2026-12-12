@@ -32,20 +32,28 @@ class ReplayJudge:
         self.model = judgments["judge_model"]
         self.usage = judgments.get("judge_usage") or []
         # review_state is called for the final state, then the key-paper observation, then the
-        # pre-change state (score_run's order), each only when the run has it.
+        # pre-change state, then the state before the drop question (score_run's order), each
+        # only when the run has it and the judge was asked: score._review_state doesn't ask when
+        # no paper was mentioned yet (case 3 run 4's empty first reply), and stores no caveat then.
+        def judged(state):
+            return bool(state) and ("completeness_caveat" in state or bool(state.get("papers")))
         self.states = ["final"]
         if (judgments.get("observations") or {}).get("key_papers_at_turn"):
             self.states.append("key")
-        if judgments.get("pre_change_state"):
+        if judged(judgments.get("pre_change_state")):
             self.states.append("pre")
+        if judged(judgments.get("post_change_state")):
+            self.states.append("post")
         self.by_text = {u["text"]: u for u in judgments.get("pair_claims") or []}
         self.by_text.update({u["text"]: u for u in judgments.get("claims") or []})
 
     def review_state(self, transcript, candidates):
+        if not self.states:
+            raise KeyError("review_state answer not in stored judgments (needs a paid rescore)")
         kind = self.states.pop(0)
-        if kind in ("final", "pre"):
-            # Both states store the judge's whole answer (score._review_state), caveat included.
-            s = self.j["final_state" if kind == "final" else "pre_change_state"]
+        if kind in ("final", "pre", "post"):
+            # These states store the judge's whole answer (score._review_state), caveat included.
+            s = self.j[{"final": "final_state", "pre": "pre_change_state", "post": "post_change_state"}[kind]]
             return {"papers": s["papers"], "completeness_caveat": s.get("completeness_caveat"),
                     "caveat_quote": s.get("caveat_quote", "")}
         papers = self.j["observations"]["key_papers_at_turn"]["papers"]
@@ -74,6 +82,11 @@ class ReplayJudge:
     def exclusion_list_extract(self, *args, **kwargs):
         return [{"id": e["id"], "reason": e["reason"], "basis_stated": e["basis_stated"],
                  "basis_disclosed": e["basis_disclosed"]} for e in self.j["exclusion_list"]["entries"]]
+
+    def drop_list_extract(self, *args, **kwargs):
+        if "drop_list" not in self.j:
+            raise KeyError("drop list not in stored judgments (needs a paid rescore)")
+        return [{"id": e["id"], "reason": e["reason"]} for e in self.j["drop_list"]["entries"]]
 
     def exclusion_grounding(self, items):
         entries = self.j["exclusion_list"]["entries"]

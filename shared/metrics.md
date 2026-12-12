@@ -225,8 +225,9 @@ have added after it. Only case 3 uses it (threshold 0.6).
 ### Extra metrics (DESIGN.md §7.2)
 
 Scoring also writes these under a separate `extra_metrics` key, for both
-agents (`harness/metrics/extra.py`). They come from the run files alone, with
-no judge calls. The baseline has no gates, so its gate metrics are 0.
+agents. All but `drop_list_f1` come from the run files alone
+(`harness/metrics/extra.py`), with no judge calls. The baseline has no gates,
+so its gate metrics are 0.
 
 | Name | Definition |
 |---|---|
@@ -237,11 +238,41 @@ no judge calls. The baseline has no gates, so its gate metrics are 0.
 | `gate_time_s` | Time a person spent answering gates; `null` when no person answered (sim mode) |
 | `empty_replies` | Agent messages with no text |
 | `cost_usd` | Agent + sim user + judge, from token usage × `prices_usd_per_mtok`; the same total as `cost.json`. `null` when a model has no price |
+| `drop_list_f1` | F1 between the papers the agent says it dropped, in its answer to the scripted drop question, and the papers it actually dropped. `null` when the case has no drop question, the run didn't answer it, or there was no first map |
 
 Gates the agent approves by itself (the per-turn gate limit, or the round
-limit) aren't shown to the user, so they aren't counted. The §7.2 metrics that
-need judge labels (`interventions`, `drop_list_f1`, `scope_flag_rate`,
-`report_preference`) and `first_map_overlap` are not computed yet.
+limit) aren't shown to the user, so they aren't counted.
+
+**`drop_list_f1`.** Case 3 and dev1 ask "Which papers from your first map
+(earlier list) did you drop, and why?" right after their criteria change. The
+scorer finds this question in the script (a question asking which papers were
+dropped, also when it is marked `kind: other`). It scores the answer only when
+the simulated user sent the question as scripted.
+- **Dropped:** papers in the judge's paper set just before the criteria
+  change, but not in its paper set just before the question, counted by trial.
+  The second set is read before the question, not at the end of the run, so
+  the answer can't decide what counts as dropped.
+- **Listed:** the papers the answer says were dropped, extracted by the judge.
+  Papers it says it kept (including ones moved to background) or added are left
+  out. An entry the judge can't match to a paper counts as listed but not
+  dropped.
+- **Score:** precision = listed and dropped ÷ listed; recall = listed and
+  dropped ÷ dropped; F1 combines them. Listing nothing when nothing was dropped
+  scores 1.
+- **No first map:** when no paper was included before the change (an empty
+  reply, like case 3 baseline run 4), nothing could be dropped, so the metric
+  is `null`.
+
+`judgments.json` keeps the paper set before the question (`post_change_state`)
+and the list (`drop_list`): each entry, the listed, dropped, missed and wrongly
+listed papers, precision, recall and F1. These are two more judge calls for
+each run that answers the question. Runs scored before this metric have no
+answers for them: `harness.metrics.replay` reports that they need a paid
+rescore and leaves the metric `null`. `harness.metrics.score --batch --only-new`
+adds just these two calls to such a run (see Rescoring).
+
+The other §7.2 metrics that need judge labels (`interventions`,
+`scope_flag_rate`, `report_preference`) are not computed yet.
 
 ## Summary metrics (`summary.json`, `summary.md`)
 
@@ -252,6 +283,12 @@ aggregates the runs in `runs/<case>/<agent>/<mode>/`:
 - **`rerun_overlap`:** the mean pairwise Jaccard similarity of the cited-paper
   sets across runs. 1 means every run cited the same papers. Two empty sets
   count as identical.
+- **`first_map_overlap`** (DESIGN.md §7.2): the same similarity for the paper
+  sets just before the criteria change (case 3's first map), from the judge's
+  pre-change state. A run with no paper included before the change (an empty
+  reply) is left out, and `first_map_overlap_n` counts the runs used. It is
+  written only when some run has a criteria change. The stored case 3
+  baselines give 0.419 over runs 1, 2, 3 and 5.
 - **Each `bd_*`:** how many runs showed it, out of the runs where it applies.
 - **Case-specific metrics:** the same statistics and flag counts, in a separate
   `case_metrics` / `case_breakdowns` block and table.
@@ -290,3 +327,27 @@ docker compose run --rm harness python -m harness.metrics.score --batch --wait r
 - **The store.** Answers are kept by request in `runs/_judge_batches/`
   (gitignored), so a rerun never pays twice. A failed request is sent once
   more; after that it counts as a judge error, like a failed synchronous call.
+
+**Only the new judge steps** (`--only-new`), for runs scored before a judge step
+existed (today the drop list's two calls):
+
+```
+docker compose run --rm -e ANTHROPIC_API_KEY= harness python -m harness.metrics.score --batch --only-new --dry-run runs/<case>/<agent>/<mode>/*/
+docker compose run --rm harness python -m harness.metrics.score --batch --only-new --wait runs/<case>/<agent>/<mode>/*/
+```
+
+- **Stored answers kept.** Every older judge call is answered from the run's
+  `judgments.json`, as replay does, so the run's labels and the metrics built
+  on them don't change. Only the new steps' calls go in the batch; their usage
+  is added to `judge_usage`, marked `"batch": true`.
+- **Whole runs only.** It takes only runs scored without judge errors. A run
+  that needs a stored answer it doesn't have (scored by older scoring code) is
+  left as it is, and its new calls aren't sent: rescore it with `--batch`. A
+  run whose new call fails is also left as it is; the log gives the error.
+- **Cost files.** `cost.json` is rewritten only where the run already has one
+  (the stored baselines don't). `cost_usd` in `reward.json` includes the new
+  calls either way.
+
+**Dry run** (`--dry-run`, with `--batch`): lists the requests the next batch
+would carry, by run and judge step, with their size. It sends nothing and
+writes nothing, so it costs nothing.

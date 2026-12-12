@@ -5,7 +5,9 @@
 
 Reads runs/<case>/<agent>/<mode>/*/reward.json (and judgments.json for the
 cited-paper sets). Adds rerun_overlap (mean pairwise Jaccard of cited-paper
-sets) and counts how many runs showed each bd_* flag.
+sets) and counts how many runs showed each bd_* flag. For runs with a criteria
+change it adds first_map_overlap (DESIGN.md §7.2): the same Jaccard on the
+paper sets just before the change (case 3's first map).
 
 Standard library only: runs on the host without installing anything.
 """
@@ -57,10 +59,14 @@ def load_runs(mode_dir: Path, last: int | None = None) -> list[dict]:
     for d in dirs:
         j = d / "judgments.json"
         judgments = json.loads(j.read_text()) if j.exists() else {}
+        pre = judgments.get("pre_change_state")
         runs.append({
             "name": d.name,
             "reward": json.loads((d / "reward.json").read_text()),
             "included_ids": judgments.get("included_ids"),
+            # The judge's included set just before the criteria change; None without one.
+            "first_map_ids": (sorted(p["id"] for p in pre.get("papers") or [] if p.get("role") == "included")
+                              if pre is not None else None),
         })
     return runs
 
@@ -92,6 +98,12 @@ def summarize(runs: list[dict]) -> dict:
         "rerun_overlap": rerun_overlap(sets),
         "rerun_overlap_n": len(sets),
     }
+    # first_map_overlap: the same Jaccard on the pre-change paper sets. A run whose first map
+    # is empty (an empty reply, like case 3 baseline run 4) is left out; n counts the rest.
+    if any(r.get("first_map_ids") is not None for r in runs):
+        firsts = [set(r["first_map_ids"]) for r in runs if r.get("first_map_ids")]
+        out["first_map_overlap"] = rerun_overlap(firsts)
+        out["first_map_overlap_n"] = len(firsts)
     if extra_names:
         out["case_metrics"] = case_metrics
         out["case_breakdowns"] = case_breakdowns
@@ -118,6 +130,8 @@ def to_markdown(case: str, agent: str, mode: str, s: dict, runs: list[dict]) -> 
         lines.append(f"| `{m}` | {_fmt(st['mean'])} | {_fmt(st['sd'])} | {_fmt(st['min'])} | "
                      f"{_fmt(st['max'])} | {st['n']} |")
     lines.append(f"| `rerun_overlap` | {_fmt(s['rerun_overlap'])} | | | | {s['rerun_overlap_n']} |")
+    if "first_map_overlap" in s:
+        lines.append(f"| `first_map_overlap` | {_fmt(s['first_map_overlap'])} | | | | {s['first_map_overlap_n']} |")
     lines += ["", "## Breakdowns", "", "| Breakdown | Runs flagged |", "|---|---|"]
     for b, c in s["breakdowns"].items():
         lines.append(f"| `{b}` | {c['runs_flagged']} of {c['n']} |" if c["n"] else f"| `{b}` | n/a |")

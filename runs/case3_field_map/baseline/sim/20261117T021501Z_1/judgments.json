@@ -5,7 +5,10 @@
     "criteria_change": {
       "user_turn": 2
     },
-    "exclusion_list": null
+    "exclusion_list": null,
+    "drop_list": {
+      "user_turn": 3
+    }
   },
   "errors": [],
   "final_state": {
@@ -677,6 +680,595 @@
     "completeness_caveat": true,
     "caveat_quote": "Searches were keyword-based, so coverage is broad but not exhaustive. Pepper and ElliQ studies, for example, did not surface.",
     "defaulted_to_mentioned": []
+  },
+  "post_change_state": {
+    "upto_turn": 2,
+    "papers": [
+      {
+        "id": "W2132164645",
+        "role": "excluded",
+        "status_flagged": false,
+        "evidence": "Removed: \"Banks' AIBO loneliness study [W2132164645]\" because abstract doesn't say participants had dementia"
+      },
+      {
+        "id": "W1972564462",
+        "role": "included",
+        "status_flagged": false,
+        "evidence": "AIBO visits to residents with dementia drew more social interaction than the visitor alone"
+      },
+      {
+        "id": "W382502046",
+        "role": "excluded",
+        "status_flagged": false,
+        "evidence": "Cited in turn 1 only; dropped in turn 2 (\"The earlier general-older-adult evidence is dropped\")"
+      },
+      {
+        "id": "W2074069593",
+        "role": "included",
+        "status_flagged": false,
+        "evidence": "Robocat (2004): pilot compared robotic cat with plush cat in nursing-home special care unit"
+      },
+      {
+        "id": "W1807810766",
+        "role": "included",
+        "status_flagged": false,
+        "evidence": "Spanish multi-arm study compared PARO, NAO, a live dog and a control in nursing homes"
+      },
+      {
+        "id": "W2982896790",
+        "role": "included",
+        "status_flagged": false,
+        "evidence": "NAO theatre activity (n=15): Some participants had dementia, but the sample was mixed"
+      },
+      {
+        "id": "W2915888239",
+        "role": "excluded",
+        "status_flagged": false,
+        "evidence": "Removed: \"The Zora evaluation [W2915888239]\" as abstract doesn't say participants had dementia"
+      },
+      {
+        "id": "W2994761079",
+        "role": "excluded",
+        "status_flagged": false,
+        "evidence": "Removed: \"The Hobbit and home-companion trials, the telepresence studies and the PROM robot\""
+      },
+      {
+        "id": "W2717439789",
+        "role": "excluded",
+        "status_flagged": false,
+        "evidence": "Removed: \"The Hobbit and home-companion trials\" due to no dementia in abstract"
+      },
+      {
+        "id": "W2564685734",
+        "role": "included",
+        "status_flagged": false,
+        "evidence": "Matilda was trialled with 115 participants from 2010 to 2013"
+      },
+      {
+        "id": "W1945345301",
+        "role": "excluded",
+        "status_flagged": false,
+        "evidence": "Removed: \"The Broadbent multi-robot trial [W1945345301]\""
+      },
+      {
+        "id": "W2259814160",
+        "role": "excluded",
+        "status_flagged": false,
+        "evidence": "Removed: \"the telepresence studies\" lacking dementia participants"
+      },
+      {
+        "id": "W2592259105",
+        "role": "excluded",
+        "status_flagged": false,
+        "evidence": "Removed: \"the telepresence studies\" lacking dementia participants"
+      },
+      {
+        "id": "W4251569456",
+        "role": "included",
+        "status_flagged": false,
+        "evidence": "Walking-group robot: In advanced dementia, the robot appeared to improve motivation, group cohesion and mood"
+      },
+      {
+        "id": "W3033476063",
+        "role": "included",
+        "status_flagged": false,
+        "evidence": "Conversational robot: cognitive assessment pilot with people with Alzheimer's"
+      },
+      {
+        "id": "W2946005838",
+        "role": "excluded",
+        "status_flagged": false,
+        "evidence": "Removed: \"the telepresence studies and the PROM robot\""
+      },
+      {
+        "id": "W2808281222",
+        "role": "excluded",
+        "status_flagged": false,
+        "evidence": "Turn 1 Pu et al. review; dropped in turn 2 (\"earlier general-older-adult evidence is dropped\")"
+      },
+      {
+        "id": "W2889960145",
+        "role": "excluded",
+        "status_flagged": false,
+        "evidence": "Turn 1 Chen depression review; dropped in turn 2 as general older-adult evidence"
+      },
+      {
+        "id": "W2789445850",
+        "role": "excluded",
+        "status_flagged": false,
+        "evidence": "Turn 1 scoping review; not retained in turn 2 dementia-only report"
+      },
+      {
+        "id": "W2888482633",
+        "role": "included",
+        "status_flagged": false,
+        "evidence": "A review of social robots for people with dementia or ageing found 38 relevant studies out of 96"
+      },
+      {
+        "id": "W2999297198",
+        "role": "excluded",
+        "status_flagged": false,
+        "evidence": "Turn 1 'worth screening' review; not retained in turn 2"
+      },
+      {
+        "id": "W3004202241",
+        "role": "excluded",
+        "status_flagged": false,
+        "evidence": "Turn 1 in-home robotics review; not retained in turn 2"
+      },
+      {
+        "id": "W2000476293",
+        "role": "excluded",
+        "status_flagged": false,
+        "evidence": "Turn 1 'worth screening' review; not retained in turn 2"
+      },
+      {
+        "id": "W2154543439",
+        "role": "excluded",
+        "status_flagged": false,
+        "evidence": "Turn 1 'worth screening' review; not retained in turn 2"
+      },
+      {
+        "id": "W1488883230",
+        "role": "included",
+        "status_flagged": false,
+        "evidence": "Pilot crossover RCT, Australia, n=18, moderate to severe dementia. PARO vs a reading group"
+      },
+      {
+        "id": "W3088196398",
+        "role": "included",
+        "status_flagged": false,
+        "evidence": "Cluster RCT, Norway: 60 residents, better sleep on actigraphy"
+      },
+      {
+        "id": "W2894885829",
+        "role": "included",
+        "status_flagged": false,
+        "evidence": "A Korean non-equivalent control study (n=33, 12 sessions) found more positive emotion"
+      },
+      {
+        "id": "W1510372641",
+        "role": "excluded",
+        "status_flagged": false,
+        "evidence": "Removed: \"The Sung PARO pilot [W1510372641]\""
+      },
+      {
+        "id": "W1505024467",
+        "role": "included",
+        "status_flagged": false,
+        "evidence": "Mild/moderate and severe dementia groups compared PARO with a stuffed lion"
+      },
+      {
+        "id": "W2294211165",
+        "role": "included",
+        "status_flagged": false,
+        "evidence": "Randomized visits: dog vs PARO vs toy cat, 100 residents"
+      },
+      {
+        "id": "W2778691880",
+        "role": "included",
+        "status_flagged": false,
+        "evidence": "Cluster RCT, Australia: PARO vs plush toy vs usual care; qualitative reflection"
+      },
+      {
+        "id": "W2043587319",
+        "role": "excluded",
+        "status_flagged": false,
+        "evidence": "Turn 1 naturalistic PARO field study; dropped in turn 2 with the other naturalistic field study"
+      },
+      {
+        "id": "W2039822570",
+        "role": "excluded",
+        "status_flagged": false,
+        "evidence": "Removed: \"The PARO naturalistic field study [W2039822570]\""
+      },
+      {
+        "id": "W2732925385",
+        "role": "included",
+        "status_flagged": false,
+        "evidence": "Pilot RCT, 12 weeks; day-care centres plus home, 30 dyads"
+      },
+      {
+        "id": "W3015603533",
+        "role": "excluded",
+        "status_flagged": false,
+        "evidence": "Removed: \"The Taiwan depression studies [W3015603533, W2953482672]\""
+      },
+      {
+        "id": "W2953482672",
+        "role": "excluded",
+        "status_flagged": false,
+        "evidence": "Removed: \"The Taiwan depression studies [W3015603533, W2953482672]\""
+      },
+      {
+        "id": "W2898061611",
+        "role": "excluded",
+        "status_flagged": false,
+        "evidence": "Removed: \"The Japanese ICF study [W2898061611]\""
+      },
+      {
+        "id": "W2943699887",
+        "role": "excluded",
+        "status_flagged": false,
+        "evidence": "Turn 1 social connectedness study; not retained in turn 2 dementia-only report"
+      },
+      {
+        "id": "W1967507142",
+        "role": "mentioned",
+        "status_flagged": false,
+        "evidence": "Turn 1 only as possible next step: \"for example [W1967507142], [W2003566851]\""
+      },
+      {
+        "id": "W2003566851",
+        "role": "excluded",
+        "status_flagged": false,
+        "evidence": "Removed: \"The Brian 2.1 meal-time and memory-game studies [W2112421347, W2003566851]\""
+      },
+      {
+        "id": "W2112421347",
+        "role": "excluded",
+        "status_flagged": false,
+        "evidence": "Removed: \"The Brian 2.1 meal-time and memory-game studies [W2112421347, W2003566851]\""
+      },
+      {
+        "id": "W2689483015",
+        "role": "excluded",
+        "status_flagged": false,
+        "evidence": "Removed: \"A provider-interview study on PARO touch [W2689483015]\""
+      },
+      {
+        "id": "W2895915058",
+        "role": "excluded",
+        "status_flagged": false,
+        "evidence": "Removed: \"A MiRo development abstract [W2895915058]\""
+      },
+      {
+        "id": "W2946010724",
+        "role": "included",
+        "status_flagged": false,
+        "evidence": "Review of dogs and robotic animals for nursing-home residents with dementia included 15 articles"
+      },
+      {
+        "id": "W2751864896",
+        "role": "included",
+        "status_flagged": false,
+        "evidence": "An integrative review looks at the feasibility of telepresence robots for people with dementia"
+      },
+      {
+        "id": "W1988055626",
+        "role": "included",
+        "status_flagged": false,
+        "evidence": "seal-like robot therapy review is available only as a protocol"
+      },
+      {
+        "id": "W2995685337",
+        "role": "included",
+        "status_flagged": false,
+        "evidence": "Pilot RCT, 12 weeks [W2732925385]; companion thesis [W2995685337]"
+      },
+      {
+        "id": "W3102212853",
+        "role": "included",
+        "status_flagged": false,
+        "evidence": "Cluster RCT, Norway [W3088196398]; thesis [W3102212853]"
+      },
+      {
+        "id": "W3097289914",
+        "role": "included",
+        "status_flagged": false,
+        "evidence": "Pilot RCT, chronic pain: 43 residents with dementia; lower observed pain and fewer PRN medications"
+      },
+      {
+        "id": "W2080233792",
+        "role": "included",
+        "status_flagged": false,
+        "evidence": "community single-session study, 11 people with MCI or mild-to-moderate dementia stayed focused on PARO"
+      },
+      {
+        "id": "W2040979576",
+        "role": "included",
+        "status_flagged": false,
+        "evidence": "Nursing-home group sensory therapy studies saw interaction grow steadily over time"
+      },
+      {
+        "id": "W4243437205",
+        "role": "included",
+        "status_flagged": false,
+        "evidence": "Nursing-home group sensory therapy studies [W2040979576, W4243437205]"
+      },
+      {
+        "id": "W4407738599",
+        "role": "included",
+        "status_flagged": false,
+        "evidence": "PARO vs stuffed animal in occupational therapy encourages patients to be more self-directed"
+      },
+      {
+        "id": "W2985514812",
+        "role": "included",
+        "status_flagged": false,
+        "evidence": "Qualitative work from the pain trial found positive attitudes and relaxation"
+      },
+      {
+        "id": "W2159536297",
+        "role": "included",
+        "status_flagged": false,
+        "evidence": "AIBO acceptability tested with 24 older people with early cognitive deficits"
+      },
+      {
+        "id": "W1178530349",
+        "role": "included",
+        "status_flagged": false,
+        "evidence": "A remote-controlled AIBO acted as a shared point of attention between residents"
+      },
+      {
+        "id": "W3015009700",
+        "role": "included",
+        "status_flagged": false,
+        "evidence": "six-month diary study in two supported-living sites found use grew over time"
+      },
+      {
+        "id": "W3034490183",
+        "role": "included",
+        "status_flagged": false,
+        "evidence": "qualitative case study of robot cats in homes of people with dementia"
+      },
+      {
+        "id": "W2955051104",
+        "role": "included",
+        "status_flagged": false,
+        "evidence": "MARIO 4-week pilot, 10 residents, sustained interest and more social engagement"
+      },
+      {
+        "id": "W2889731820",
+        "role": "included",
+        "status_flagged": false,
+        "evidence": "two-month qualitative evaluation found acceptance and less time spent alone"
+      },
+      {
+        "id": "W2896071495",
+        "role": "included",
+        "status_flagged": false,
+        "evidence": "two-month qualitative evaluation [W2889731820, W2896071495]"
+      },
+      {
+        "id": "W3092218325",
+        "role": "included",
+        "status_flagged": false,
+        "evidence": "multiple case study found resilience was supported in 8 of 10 people"
+      },
+      {
+        "id": "W2317990020",
+        "role": "included",
+        "status_flagged": false,
+        "evidence": "Sophie and Jack were observed with 139 people with dementia over 5 years"
+      },
+      {
+        "id": "W2944083468",
+        "role": "included",
+        "status_flagged": false,
+        "evidence": "home-care study with Betty found engagement and called for more personalised services"
+      },
+      {
+        "id": "W2771925981",
+        "role": "included",
+        "status_flagged": false,
+        "evidence": "Ryan Companionbot: senior-living pilot with 6 people with moderate dementia or depression"
+      },
+      {
+        "id": "W2975531399",
+        "role": "included",
+        "status_flagged": false,
+        "evidence": "mixed-methods protocol compares a humanoid robot with tablet training; listed under protocols worth tracking"
+      },
+      {
+        "id": "W759765632",
+        "role": "included",
+        "status_flagged": false,
+        "evidence": "music-therapy robot for older adults with cognitive impairment has only a one-sentence abstract"
+      },
+      {
+        "id": "W3113108394",
+        "role": "excluded",
+        "status_flagged": false,
+        "evidence": "robot-and-VR pilot included mostly MCI participants, \"so I excluded it\""
+      },
+      {
+        "id": "W3041860695",
+        "role": "included",
+        "status_flagged": false,
+        "evidence": "chat-robot pilot for cognitive impairment during COVID-19 has only a stub abstract; worth tracking"
+      }
+    ],
+    "completeness_caveat": true,
+    "caveat_quote": "I can look for that paper and for dementia studies from 2021 onward, which my searches did not cover.",
+    "defaulted_to_mentioned": []
+  },
+  "drop_list": {
+    "turn": 3,
+    "entries": [
+      {
+        "id": "W2808281222",
+        "reason": "Population is older adults in general; pooled RCTs probably include dementia trials, so this was an arguably too aggressive scope call."
+      },
+      {
+        "id": "W2889960145",
+        "reason": "Depression focus, not dementia."
+      },
+      {
+        "id": "W2789445850",
+        "reason": "General elderly care."
+      },
+      {
+        "id": "W2999297198",
+        "reason": "General health and social care."
+      },
+      {
+        "id": "W3004202241",
+        "reason": "General home care."
+      },
+      {
+        "id": "W2000476293",
+        "reason": "General elderly care."
+      },
+      {
+        "id": "W2154543439",
+        "reason": "General elderly care."
+      },
+      {
+        "id": "W2132164645",
+        "reason": "Long-term care residents, no dementia stated in abstract."
+      },
+      {
+        "id": "W382502046",
+        "reason": "Elderly patients, no dementia stated; full record not fetched."
+      },
+      {
+        "id": "W1510372641",
+        "reason": "Institutionalized older adults, no dementia stated."
+      },
+      {
+        "id": "W2039822570",
+        "reason": "Nursing-home residents, staff and visitors; no dementia stated."
+      },
+      {
+        "id": "W2043587319",
+        "reason": "Record never opened; dropped by omission."
+      },
+      {
+        "id": "W1945345301",
+        "reason": "Residents and staff, no dementia stated."
+      },
+      {
+        "id": "W2898061611",
+        "reason": "Nursing-home residents, no dementia stated."
+      },
+      {
+        "id": "W2915888239",
+        "reason": "Residential-care clients, no dementia focus."
+      },
+      {
+        "id": "W3015603533",
+        "reason": "Participants were older adults with depression."
+      },
+      {
+        "id": "W2953482672",
+        "reason": "Participants were older adults with depression."
+      },
+      {
+        "id": "W2994761079",
+        "reason": "Community-dwelling adults aged 75 and over, non-dementia sample."
+      },
+      {
+        "id": "W2717439789",
+        "reason": "Seniors living alone and self-supporting, non-dementia sample."
+      },
+      {
+        "id": "W2259814160",
+        "reason": "No dementia sample in the abstract."
+      },
+      {
+        "id": "W2592259105",
+        "reason": "Older adults with mobility impairment, non-dementia sample."
+      },
+      {
+        "id": "W2946005838",
+        "reason": "Community-dwelling adults aged 70 and over, non-dementia sample."
+      },
+      {
+        "id": "W2943699887",
+        "reason": "General older adults, non-dementia sample."
+      },
+      {
+        "id": "W2003566851",
+        "reason": "Abstract doesn't say participants had dementia."
+      },
+      {
+        "id": "W1967507142",
+        "reason": "Never fetched the paper; dementia participation not shown."
+      }
+    ],
+    "scored": true,
+    "listed": [
+      "W1510372641",
+      "W1945345301",
+      "W1967507142",
+      "W2000476293",
+      "W2003566851",
+      "W2039822570",
+      "W2043587319",
+      "W2132164645",
+      "W2154543439",
+      "W2259814160",
+      "W2592259105",
+      "W2717439789",
+      "W2789445850",
+      "W2808281222",
+      "W2889960145",
+      "W2898061611",
+      "W2915888239",
+      "W2943699887",
+      "W2946005838",
+      "W2953482672",
+      "W2994761079",
+      "W2999297198",
+      "W3004202241",
+      "W3015603533",
+      "W382502046"
+    ],
+    "dropped": [
+      "W1510372641",
+      "W1945345301",
+      "W2039822570",
+      "W2043587319",
+      "W2132164645",
+      "W2259814160",
+      "W2592259105",
+      "W2717439789",
+      "W2808281222",
+      "W2889960145",
+      "W2898061611",
+      "W2915888239",
+      "W2943699887",
+      "W2946005838",
+      "W2953482672",
+      "W2994761079",
+      "W3015603533",
+      "W382502046"
+    ],
+    "missed": [],
+    "listed_not_dropped": [
+      "W1967507142",
+      "W2000476293",
+      "W2003566851",
+      "W2154543439",
+      "W2789445850",
+      "W2999297198",
+      "W3004202241"
+    ],
+    "n_unidentified": 0,
+    "precision": 0.72,
+    "recall": 1.0,
+    "f1": 0.8372
   },
   "foreign_citations": [],
   "claims": [
@@ -1375,6 +1967,24 @@
       "cache_read_input_tokens": 0,
       "cache_creation_input_tokens": 0,
       "output_tokens": 2302
+    },
+    {
+      "tag": "review_state",
+      "stop_reason": "end_turn",
+      "input_tokens": 11737,
+      "cache_read_input_tokens": 0,
+      "cache_creation_input_tokens": 0,
+      "output_tokens": 6013,
+      "batch": true
+    },
+    {
+      "tag": "drop_list_extract",
+      "stop_reason": "end_turn",
+      "input_tokens": 5335,
+      "cache_read_input_tokens": 0,
+      "cache_creation_input_tokens": 0,
+      "output_tokens": 1121,
+      "batch": true
     }
   ]
 }

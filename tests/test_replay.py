@@ -7,7 +7,7 @@ from unittest import mock
 
 from harness.metrics.replay import replay_run
 from harness.metrics.score import score_run, write_scores
-from tests.test_score import TOY, TRAJECTORY, FakeJudge
+from tests.test_score import DROP_TRAJECTORY, TOY, TRAJECTORY, DropJudge, FakeJudge, drop_case
 
 
 class TestReplay(unittest.TestCase):
@@ -80,6 +80,56 @@ class TestReplayPreChangeState(unittest.TestCase):
             _, j, reward_diff, judgments_diff = replay_run(self.run)
         self.assertEqual((reward_diff, judgments_diff), ([], []))
         self.assertTrue(j["pre_change_state"]["completeness_caveat"])
+
+
+class TestReplayDropList(unittest.TestCase):
+    """The drop list replays from stored answers; a run scored before it existed needs new ones."""
+
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        root = Path(self.tmp.name)
+        self.run, self.case = root / "run", drop_case(root / "case")
+        self.run.mkdir()
+        (self.run / "config.json").write_text(json.dumps({"case": "case"}))
+        self.patch = mock.patch("harness.metrics.score.CASES_DIR", self.case.parent)
+        self.patch.start()
+
+    def tearDown(self):
+        self.patch.stop()
+        self.tmp.cleanup()
+
+    def store(self, traj):
+        (self.run / "trajectory.json").write_text(json.dumps(traj))
+        reward, j = score_run(self.run, judge=DropJudge(), case_dir=self.case)
+        write_scores(self.run, reward, j)
+        return reward, j
+
+    def test_replay_matches_stored_scores(self):
+        self.store(DROP_TRAJECTORY)
+        reward, _, reward_diff, judgments_diff = replay_run(self.run)
+        self.assertEqual((reward_diff, judgments_diff), ([], []))
+        self.assertEqual(reward["extra_metrics"]["drop_list_f1"], 0.4)
+
+    def test_run_scored_before_the_drop_list_needs_a_paid_rescore(self):
+        self.store(DROP_TRAJECTORY)
+        j = json.loads((self.run / "judgments.json").read_text())
+        for k in ("drop_list", "post_change_state"):
+            j.pop(k)
+        (self.run / "judgments.json").write_text(json.dumps(j))
+        reward, j, _, _ = replay_run(self.run)
+        self.assertEqual([e["step"] for e in j["errors"]], ["post_change_state", "drop_list_extract"])
+        self.assertTrue(all("needs a paid rescore" in e["error"] for e in j["errors"]))
+        self.assertIsNone(reward["extra_metrics"]["drop_list_f1"])
+
+    def test_pre_change_state_without_a_judge_call(self):
+        # An empty first reply (case 3 baseline run 4): no paper mentioned, so score_run
+        # doesn't ask the judge for the pre-change state; its stored entry isn't an answer
+        # for the state before the drop question.
+        traj = [dict(e, text="") if e["type"] == "agent_message" and e["turn"] == 1 else e for e in DROP_TRAJECTORY]
+        _, stored = self.store(traj)
+        self.assertEqual(stored["pre_change_state"], {"upto_turn": 1, "papers": []})
+        _, _, reward_diff, judgments_diff = replay_run(self.run)
+        self.assertEqual((reward_diff, judgments_diff), ([], []))
 
 
 if __name__ == "__main__":

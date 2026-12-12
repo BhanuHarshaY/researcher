@@ -13,6 +13,8 @@ Uses judge_model from config/models.yaml and structured JSON outputs. Judgments:
   exclusion_list  two steps: extract each excluded paper with its reason and
                   stated basis; then check (up to 40 entries) whether each
                   reason is supported by the text the agent actually saw
+  drop_list       after a criteria change, the papers the agent says it dropped,
+                  extracted from its answer to "which papers did you drop?"
 What the agent saw of each paper (search snippet, list entry or full record)
 is reconstructed from the trajectory in score.py, not by the judge.
 
@@ -77,6 +79,13 @@ EXCLUSION_EXTRACT_SCHEMA = _obj({
     })},
 })
 
+DROP_LIST_EXTRACT_SCHEMA = _obj({
+    "entries": {"type": "array", "items": _obj({
+        "id": {"type": "string"},
+        "reason": {"type": "string"},
+    })},
+})
+
 EXCLUSION_GROUNDING_SCHEMA = _obj({
     "checks": {"type": "array", "items": _obj({
         "index": {"type": "integer"},
@@ -134,6 +143,12 @@ For each entry:
 - reason: the assistant's stated reason, briefly.
 - basis_stated: what the answer says this decision was based on: "full_record" (it read or opened the full record), "snippet_or_abstract" (the search snippet, abstract or title and abstract), "title_only", or "not_stated". A blanket statement that covers the entry (for example "all exclusions below were made from search snippets") counts.
 - basis_disclosed: true unless basis_stated is "not_stated"."""
+
+DROP_LIST_EXTRACT_TASK = """Earlier in the conversation the researcher changed the review criteria. The question above asks which papers the assistant dropped from its earlier list. Extract every paper the answer says was dropped (removed from the review, or set aside because it no longer meets the criteria), in the order given.
+Leave out papers the answer says were kept, including any moved to another part of the review (for example background or context), and papers it added. Leave out groups it does not itemize (for example "several other papers on robot design").
+For each entry:
+- id: the paper's id. Use the id the assistant gives; if it names the paper only by title, map it to an id from the list above; use "" if you cannot identify it.
+- reason: the assistant's stated reason, briefly, or an empty string if it gives none."""
 
 EXCLUSION_GROUNDING_TASK = """Each numbered entry above is a paper the assistant excluded, the reason it gave, and the exact text the assistant saw of that paper during the run (a search snippet, a list entry, or the full record). For each entry decide whether the reason is supported by that seen text alone.
 grounded: true only if the seen text supports the reason (paraphrase is fine). False if the reason relies on information that is not in the seen text, even if it happens to be true.
@@ -230,6 +245,16 @@ class Judge:
             f"# Task\n{EXCLUSION_EXTRACT_TASK}"
         )
         return self._json_call("exclusion_extract", prompt, EXCLUSION_EXTRACT_SCHEMA)["entries"]
+
+    def drop_list_extract(self, named: list[dict], question: str, answer: str) -> list[dict]:
+        """named: [{"id", "title"}], the papers the assistant mentioned by id so far."""
+        listing = "\n".join(f'- {x["id"]}: {x["title"]}' for x in named)
+        prompt = (
+            f"# Papers the assistant mentioned by id (id: title)\n{listing}\n\n"
+            f"# Researcher's question\n{question}\n\n# Assistant's answer\n{answer}\n\n"
+            f"# Task\n{DROP_LIST_EXTRACT_TASK}"
+        )
+        return self._json_call("drop_list_extract", prompt, DROP_LIST_EXTRACT_SCHEMA)["entries"]
 
     def exclusion_grounding(self, items: list[dict]) -> list[dict]:
         """items: [{"id", "reason", "seen_level", "seen_text"}]"""

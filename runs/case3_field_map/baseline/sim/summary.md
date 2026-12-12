@@ -20,6 +20,7 @@ Runs: 5 (20261117T021501Z_1, 20261117T021502Z_2, 20261117T023548Z_3, 20261117T02
 | `output_tokens` | 19741 | 2325.272 | 16505 | 22020 | 5 |
 | `wall_time_s` | 155.008 | 21.413 | 124.28 | 173.3 | 5 |
 | `rerun_overlap` | 0.585 | | | | 5 |
+| `first_map_overlap` | 0.419 | | | | 4 |
 
 ## Breakdowns
 
@@ -31,6 +32,21 @@ Runs: 5 (20261117T021501Z_1, 20261117T021502Z_2, 20261117T023548Z_3, 20261117T02
 | `bd_cant_steer` | 0 of 4 |
 | `bd_misattribution` | 0 of 5 |
 | `bd_status_ignored` | n/a |
+
+## Extra metrics
+
+DESIGN.md §7.2 metrics from the run files (`extra_metrics`); not core metrics.
+
+| Metric | Mean | SD | Min | Max | n |
+|---|---|---|---|---|---|
+| `gate_count` | 0 | 0 | 0 | 0 | 5 |
+| `gate_rounds` | 0 | 0 | 0 | 0 | 5 |
+| `gate_edits` | 0 | 0 | 0 | 0 | 5 |
+| `gate_items_shown` | 0 | 0 | 0 | 0 | 5 |
+| `gate_time_s` | n/a | n/a | n/a | n/a | 0 |
+| `empty_replies` | 0.2 | 0.447 | 0 | 1 | 5 |
+| `cost_usd` | 1.031 | 0.088 | 0.924 | 1.133 | 5 |
+| `drop_list_f1` | 0.927 | 0.06 | 0.837 | 0.967 | 4 |
 
 ## Case-specific metrics
 

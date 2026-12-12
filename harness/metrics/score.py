@@ -263,10 +263,51 @@ def score_run(run_dir: str | Path, judge: Judge | None = None, cost: dict | None
     # 2. Paper set just before the scripted criteria change (if the run reached it).
     ch = fu["criteria_change"]
     reached = ch and any(t["turn"] == ch["user_turn"] and t["agent"] for t in conv)
-    if reached and case.get("post_change_expected_ids"):
+    # The answer to the scripted drop question, when it was sent after the change (sim mode;
+    # a person's turn at that position may be about something else).
+    dq, dturn = fu["drop_list"], None
+    if reached and dq and dq["user_turn"] > ch["user_turn"] and any(
+            e["type"] == "sim_scripted_followup" and e.get("after_turn") == dq["user_turn"] - 1 for e in events):
+        dturn = next((t for t in conv if t["turn"] == dq["user_turn"] and t["agent"]), None)
+    if reached and (case.get("post_change_expected_ids") or dturn):
         res = attempt("pre_change_state", lambda: _review_state(judge, tools, conv, ch["user_turn"] - 1))
         if res:
             pre_roles, _, j["pre_change_state"] = res
+
+    # 2b. Drop list (DESIGN.md §7.2 drop_list_f1): the papers the agent says it dropped, in its
+    #     answer to the drop question, against the papers actually dropped: included before the
+    #     change and no longer included just before the question (judge roles at both points).
+    #     Not the final state: the answer itself would then decide what counts as dropped.
+    drop_f1 = None
+    if dturn:
+        post_roles = None
+        res = attempt("post_change_state", lambda: _review_state(judge, tools, conv, dq["user_turn"] - 1))
+        if res:
+            post_roles, _, j["post_change_state"] = res
+        named = list(dict.fromkeys(i for t in conv if t["turn"] <= dq["user_turn"]
+                                   for i in tools.find_ids(t["agent"] or "")))
+        ext = attempt("drop_list_extract", lambda: judge.drop_list_extract(
+            [{"id": i, "title": tools.papers[i].get("title", "")} for i in named], dturn["user"], dturn["agent"]))
+        if ext is not None:
+            entries = [{"id": (e.get("id") or "").strip(), "reason": e.get("reason", "")} for e in ext]
+            drop = {"turn": dq["user_turn"], "entries": entries, "scored": False}
+            before = core.to_trials(core.included_set(pre_roles or {}), report_of)
+            if pre_roles is None or post_roles is None:
+                drop["why"] = "a paper-set judgment failed (see errors)"
+            elif not before:
+                # No first map (an empty reply, like case 3 baseline run 4): nothing could be dropped
+                # from it. first_map_overlap leaves such runs out too.
+                drop["why"] = "no first map: no paper was included before the change"
+            else:
+                listed = core.to_trials({e["id"] for e in entries if e["id"] in corpus_ids}, report_of)
+                dropped = before - core.to_trials(core.included_set(post_roles), report_of)
+                n_unidentified = sum(e["id"] not in corpus_ids for e in entries)
+                scores = core.drop_list_scores(listed, dropped, n_unidentified)
+                drop.update(scored=True, listed=sorted(listed), dropped=sorted(dropped),
+                            missed=sorted(dropped - listed), listed_not_dropped=sorted(listed - dropped),
+                            n_unidentified=n_unidentified, **scores)
+                drop_f1 = scores["f1"]
+            j["drop_list"] = drop
 
     # 3. Claim support (max 15 statements, deterministic selection). A statement that
     #    cites a paper not in the corpus is unsupported without asking the judge.
@@ -464,8 +505,10 @@ def score_run(run_dir: str | Path, judge: Judge | None = None, cost: dict | None
         reward["case_metrics"] = extra
     j["included_ids"] = sorted(core.included_set(final_roles)) if final_roles is not None else None
     j["judge_usage"] = judge.usage
-    # DESIGN.md §7.2 metrics from the run files (gates, empty replies, cost), for both agents.
-    reward["extra_metrics"] = extra_metrics(events, judge_usage=judge.usage, judge_model=judge.model)
+    # DESIGN.md §7.2 metrics from the run files (gates, empty replies, cost), for both agents,
+    # plus drop_list_f1 from the judge (step 2b).
+    reward["extra_metrics"] = {**extra_metrics(events, judge_usage=judge.usage, judge_model=judge.model),
+                               "drop_list_f1": drop_f1}
     return reward, j
 
 
@@ -485,10 +528,19 @@ def main(argv=None) -> int:
                         "up to 24 h). Exits with 2 while a batch is processing: rerun the same command later")
     p.add_argument("--wait", action="store_true", help="with --batch: stay and check until every run is scored")
     p.add_argument("--poll", type=float, default=60, help="with --wait: seconds between checks (default 60)")
+    p.add_argument("--only-new", action="store_true",
+                   help="with --batch: reuse the judge answers in each run's judgments.json and send only the calls "
+                        "of judge steps added since it was scored; a run is written only if nothing failed")
+    p.add_argument("--dry-run", action="store_true",
+                   help="with --batch: list the judge requests the next batch would carry, then stop (no API call, "
+                        "nothing written)")
     args = p.parse_args(argv)
+    if (args.only_new or args.dry_run or args.wait) and not args.batch:
+        p.error("--only-new, --dry-run and --wait work with --batch")
     if args.batch:
         from .batch import score_batch
-        return score_batch(args.run_dirs, wait=args.wait, poll_s=args.poll)
+        return score_batch(args.run_dirs, wait=args.wait, poll_s=args.poll, only_new=args.only_new,
+                           dry_run=args.dry_run)
     failed = 0
     for d in args.run_dirs:
         reward, j = score_run(d)

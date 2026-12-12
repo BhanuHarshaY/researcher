@@ -1,5 +1,7 @@
 """score --batch (harness/metrics/batch.py) against fake APIs: the same scores as synchronous
 scoring, in rounds, at half the judge price. No API calls."""
+import contextlib
+import io
 import json
 import os
 import re
@@ -15,11 +17,13 @@ from anthropic.types import Message
 
 from harness.config import REPO_ROOT, RUNS_DIR
 from harness.llm.pricing import row_cost
+from harness.metrics import core
 from harness.metrics.batch import MAX_ROUNDS, BatchStore, request_key, score_batch
-from harness.metrics.judge import (CLAIMS_SCHEMA, EXCLUSION_EXTRACT_SCHEMA, EXCLUSION_GROUNDING_SCHEMA,
-                                   EXCLUSION_SCHEMA, REVIEW_STATE_SCHEMA, Judge)
-from harness.metrics.score import score_run
-from tests.test_score import TRAJECTORY
+from harness.metrics.judge import (CLAIMS_SCHEMA, DROP_LIST_EXTRACT_SCHEMA, EXCLUSION_EXTRACT_SCHEMA,
+                                   EXCLUSION_GROUNDING_SCHEMA, EXCLUSION_SCHEMA, REVIEW_STATE_SCHEMA, Judge)
+from harness.metrics.score import main as score_main
+from harness.metrics.score import score_run, write_scores
+from tests.test_score import DROP_TRAJECTORY, TRAJECTORY, drop_case
 
 MODEL = "claude-sonnet-5-5"   # priced in config/models.yaml, so cost_usd is computed
 ROLES = {"T001": "included", "T002": "included", "T006": "included", "T009": "excluded"}
@@ -50,6 +54,8 @@ def answer(params: dict) -> Message:
         out = {"entries": []}
     elif schema == EXCLUSION_GROUNDING_SCHEMA:
         out = {"checks": []}
+    elif schema == DROP_LIST_EXTRACT_SCHEMA:
+        out = {"entries": [{"id": "T006", "reason": "preprint"}]}
     else:
         raise AssertionError("unknown judge schema")
     return Message.model_validate({
@@ -109,9 +115,9 @@ class TestBatchScoring(unittest.TestCase):
     def tearDown(self):
         self.tmp.cleanup()
 
-    def batch(self, runs, api, wait=True):
+    def batch(self, runs, api, wait=True, **kw):
         return score_batch(runs, api=NS(messages=NS(batches=api)), store=self.store, wait=wait, poll_s=0,
-                           model=MODEL, log=self.log.append)
+                           model=MODEL, log=self.log.append, **kw)
 
     def test_same_scores_as_synchronous_scoring_at_half_the_judge_price(self):
         sync_run, a, b = make_run(self.root, "sync"), make_run(self.root, "a"), make_run(self.root, "b")
@@ -165,10 +171,156 @@ class TestBatchScoring(unittest.TestCase):
         self.assertEqual(len(api.sent), MAX_ROUNDS)
         self.assertFalse((run / "reward.json").exists())
 
+    def test_drop_list_calls_go_in_the_first_batch(self):
+        """Neither drop-list call waits for another answer, so they add no round."""
+        case = drop_case(self.root / "case")
+        d = self.root / "drop"
+        d.mkdir()
+        (d / "config.json").write_text(json.dumps({"case": "case"}))
+        (d / "trajectory.json").write_text(json.dumps(DROP_TRAJECTORY))
+        api = FakeBatches()
+        with mock.patch("harness.metrics.score.CASES_DIR", case.parent):
+            self.assertEqual(self.batch([d], api), 0)
+        schemas = [[r["params"]["output_config"]["format"]["schema"] for r in sent] for sent in api.sent]
+        # Final state, the state before the change and the state before the drop question.
+        self.assertEqual(schemas[0].count(REVIEW_STATE_SCHEMA), 3)
+        self.assertIn(DROP_LIST_EXTRACT_SCHEMA, schemas[0])
+        self.assertFalse(any(s in (REVIEW_STATE_SCHEMA, DROP_LIST_EXTRACT_SCHEMA) for b in schemas[1:] for s in b))
+        # The fake judge keeps T006 included throughout, so the one listed drop is wrong.
+        self.assertEqual(read(d, "reward.json")["extra_metrics"]["drop_list_f1"], 0.0)
+        self.assertEqual(read(d, "judgments.json")["errors"], [])
+
+    def test_dry_run_lists_the_first_round_and_sends_nothing(self):
+        run, api = make_run(self.root, "r"), FakeBatches()
+        self.assertEqual(self.batch([run], api, dry_run=True), 0)
+        self.assertEqual(len(self.log), 2, self.log)
+        self.assertEqual(self.log[0], f"{run}: review_state x1, claims x1, exclusion x1")
+        self.assertTrue(self.log[1].startswith("Dry run: 3 request(s) would go in the next batch"), self.log[1])
+        self.assertEqual(api.sent, [])
+        self.assertFalse((run / "reward.json").exists())
+        self.assertFalse(self.store.root.exists())
+
     def test_request_keys_are_custom_ids(self):
         key = request_key({"model": MODEL, "messages": [{"role": "user", "content": "x"}]})
         self.assertRegex(key, r"^[0-9a-f]{64}$")
         self.assertEqual(key, request_key({"messages": [{"content": "x", "role": "user"}], "model": MODEL}))
+
+
+class TestOnlyNew(unittest.TestCase):
+    """--only-new on a run scored before the drop list existed: its stored answers are reused as they are, and
+    only the drop list's two calls (the paper set before the question, the extraction) go out."""
+
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.root = Path(self.tmp.name)
+        self.store = BatchStore(self.root / "store")
+        self.log: list[str] = []
+        case = drop_case(self.root / "case")
+        patch = mock.patch("harness.metrics.score.CASES_DIR", case.parent)
+        patch.start()
+        self.addCleanup(patch.stop)
+        self.run = self.root / "run"
+        self.run.mkdir()
+        (self.run / "config.json").write_text(json.dumps({"case": "case"}))
+        (self.run / "trajectory.json").write_text(json.dumps(DROP_TRAJECTORY))
+        # Scored synchronously by code that had no drop list.
+        find = core.classify_followups
+        with mock.patch("harness.metrics.core.classify_followups", lambda c: {**find(c), "drop_list": None}):
+            reward, j = score_run(self.run, judge=Judge(MODEL, client=SyncClient()))
+        write_scores(self.run, reward, j)
+        self.stored = self.files()
+
+    def tearDown(self):
+        self.tmp.cleanup()
+
+    def files(self) -> dict:
+        return {n: (self.run / n).read_text() for n in ("reward.json", "judgments.json")}
+
+    def set_judgments(self, change) -> None:
+        j = json.loads(self.stored["judgments.json"])
+        change(j)
+        (self.run / "judgments.json").write_text(json.dumps(j))
+
+    def batch(self, api, **kw):
+        return score_batch([self.run], api=NS(messages=NS(batches=api)), store=self.store, wait=True, poll_s=0,
+                           model=MODEL, log=self.log.append, only_new=True, **kw)
+
+    def test_only_the_new_calls_are_sent(self):
+        api = FakeBatches()
+        self.assertEqual(self.batch(api), 0)
+        self.assertEqual([[r["params"]["output_config"]["format"]["schema"] for r in b] for b in api.sent],
+                         [[REVIEW_STATE_SCHEMA, DROP_LIST_EXTRACT_SCHEMA]])
+        old_j, j = json.loads(self.stored["judgments.json"]), read(self.run, "judgments.json")
+        for k in ("judge_model", "final_state", "pre_change_state", "claims", "errors"):
+            self.assertEqual(j[k], old_j[k], k)                          # the stored answers, as they were
+        self.assertEqual((j["post_change_state"]["upto_turn"], j["drop_list"]["listed"]), (2, ["T006"]))
+        n = len(old_j["judge_usage"])
+        self.assertEqual(j["judge_usage"][:n], old_j["judge_usage"])
+        new = j["judge_usage"][n:]
+        self.assertEqual([(u["tag"], u.get("batch")) for u in new],
+                         [("review_state", True), ("drop_list_extract", True)])
+        old_r, r = json.loads(self.stored["reward.json"]), read(self.run, "reward.json")
+        old_extra, extra = old_r.pop("extra_metrics"), r.pop("extra_metrics")
+        self.assertEqual(r, old_r)                                          # every core metric as it was
+        # The fake judge keeps T006 included, so the one listed drop is wrong.
+        self.assertEqual((old_extra["drop_list_f1"], extra["drop_list_f1"]), (None, 0.0))
+        self.assertAlmostEqual(extra["cost_usd"] - old_extra["cost_usd"],
+                               sum(row_cost(u, {"input": 2.0, "output": 10.0}) for u in new), places=5)
+        self.assertFalse((self.run / "cost.json").exists())                 # the run had none
+        # A second pass finds nothing new: nothing is sent, and the files come out the same.
+        after = self.files()
+        self.assertEqual(self.batch(api), 0)
+        self.assertEqual((len(api.sent), self.files()), (1, after))
+
+    def test_dry_run_lists_the_new_calls_and_sends_nothing(self):
+        api = FakeBatches()
+        self.assertEqual(self.batch(api, dry_run=True), 0)
+        self.assertEqual(self.log[0], f"{self.run}: review_state x1, drop_list_extract x1")
+        self.assertTrue(self.log[1].startswith("Dry run: 2 request(s) would go in the next batch"), self.log[1])
+        self.assertEqual(api.sent, [])
+        self.assertEqual(self.files(), self.stored)
+        self.assertFalse(self.store.root.exists())
+
+    def test_a_missing_older_answer_leaves_the_run_unwritten(self):
+        def lose_final_state(j):
+            del j["final_state"]
+
+        def lose_a_claim(j):
+            j["claims"] = j["claims"][1:]
+
+        for step, change in (("final_state", lose_final_state), ("claims", lose_a_claim)):
+            with self.subTest(step=step):
+                self.set_judgments(change)
+                before, api = self.files(), FakeBatches()
+                self.log.clear()
+                self.assertEqual(self.batch(api, dry_run=True), 0)
+                self.assertIn(f"{self.run}: would not be written, nothing to send: {step}: KeyError", self.log[0])
+                self.assertTrue(self.log[-1].startswith("Dry run: 0 request(s)"), self.log[-1])
+                self.assertEqual(self.batch(api), 1)
+                self.assertEqual(api.sent, [])                                  # its new calls aren't sent
+                self.assertEqual(self.files(), before)
+                self.assertIn(f"{self.run}: not written: {step}: KeyError", self.log[-1])
+
+    def test_a_failed_new_call_leaves_the_run_unwritten(self):
+        api = FakeBatches(fail_schema=DROP_LIST_EXTRACT_SCHEMA)
+        self.assertEqual(self.batch(api), 1)
+        self.assertEqual([len(b) for b in api.sent], [2, 1])                    # sent once more, then given up
+        self.assertEqual(self.files(), self.stored)
+        self.assertIn(f"{self.run}: not written: drop_list_extract: JudgeError: batch request errored 2 times",
+                      self.log[-1])
+
+    def test_only_new_takes_runs_scored_without_judge_errors(self):
+        api = FakeBatches()
+        self.set_judgments(lambda j: j["errors"].append({"step": "exclusion", "error": "JudgeError: x"}))
+        self.assertEqual(self.batch(api), 1)
+        self.assertIn(f"{self.run} (its scoring had judge errors)", self.log[-1])
+        (self.run / "judgments.json").unlink()
+        self.assertEqual(self.batch(api, dry_run=True), 1)
+        self.assertIn(f"{self.run} (no judgments.json)", self.log[-1])
+        self.assertEqual(api.sent, [])
+        self.assertFalse(self.store.root.exists())
+        with contextlib.redirect_stderr(io.StringIO()), self.assertRaises(SystemExit):
+            score_main(["--only-new", str(self.run)])
 
 
 PENDING_KEYS = """
