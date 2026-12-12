@@ -17,5 +17,14 @@
   "bd_opaque_screening": 1,
   "bd_cant_steer": null,
   "bd_misattribution": 0,
-  "bd_status_ignored": 0
+  "bd_status_ignored": 0,
+  "extra_metrics": {
+    "gate_count": 0,
+    "gate_rounds": 0,
+    "gate_edits": 0,
+    "gate_items_shown": 0,
+    "gate_time_s": null,
+    "empty_replies": 0,
+    "cost_usd": 1.740987
+  }
 }

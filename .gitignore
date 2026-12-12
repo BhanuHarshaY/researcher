@@ -13,3 +13,5 @@ corpus_tools/.cache/
 # LangGraph checkpoints: a cache, not the record (log.jsonl is)
 runs/**/checkpoints.sqlite*
 runs/_toy/
+# Message Batches store for judge scoring: answers by request hash (harness/metrics/batch.py)
+runs/_judge_batches/

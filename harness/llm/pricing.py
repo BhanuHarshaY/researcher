@@ -7,6 +7,8 @@ Run cost = agent + sim user (usage events in trajectory.json) + judge
 input_tokens is the uncached input; cache reads and cache writes (5-minute
 TTL) have their own prices, falling back to the input price when the table
 has none. A model missing from the table makes the total null and is listed.
+Usage marked "batch": true (judge calls sent through the Message Batches API,
+harness/metrics/batch.py) costs half.
 """
 from __future__ import annotations
 
@@ -18,16 +20,18 @@ from pathlib import Path
 from ..config import load_models
 
 ROLES = ("agent", "sim_user", "judge")
+BATCH_DISCOUNT = 0.5  # Message Batches API: half the standard price
 
 
 def row_cost(row: dict, price: dict) -> float:
     per = 1_000_000
-    return (
+    cost = (
         (row.get("input_tokens") or 0) * price["input"]
         + (row.get("output_tokens") or 0) * price["output"]
         + (row.get("cache_read_input_tokens") or 0) * price.get("cache_read", price["input"])
         + (row.get("cache_creation_input_tokens") or 0) * price.get("cache_write_5m", price["input"])
     ) / per
+    return cost * BATCH_DISCOUNT if row.get("batch") else cost
 
 
 def cost_usd(rows: list[dict], prices: dict) -> dict:
