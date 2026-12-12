@@ -439,6 +439,10 @@ It writes `runs/comparison_<mode>.md` and `runs/comparison_<mode>.json`
     uses it).
 - **Model caveat (OD1):** case 1 and 2 headings and targets are marked †, with
   the caveat under the tables.
+- **`report_preference`:** once `harness.metrics.preference` has written
+  `runs/<case>/report_preference_sim.json` for the runs being compared, the
+  case table gets a `report_preference` row and a line on how the pairs went.
+  A file judged on other runs is left out, with a warning.
 
 On the stored baselines it reproduces the §1 baseline column:
 - case 1: `bd_opaque_screening` 5 of 5 and `bd_status_ignored` 2 of 5;
@@ -451,3 +455,46 @@ Two values §1 doesn't list:
   says "not measured".
 - Their cost per run at Batch judge prices is $0.89, so case 3's 2× target is
   about $1.78 per run.
+
+### `report_preference` (DESIGN.md §7.2, §7.3)
+
+A blind pairwise judge on the two agents' final reports, in both orders, with
+ties allowed. Gates and checks could make our prose thinner, so this is one of
+the measures where the baseline could win. Sim mode only, because the script
+says which messages ask for the report. It costs judge calls, through the Batch
+API:
+
+```
+docker compose run --rm -e ANTHROPIC_API_KEY= harness python -m harness.metrics.preference --dry-run --freeze-tag <tag>
+docker compose run --rm harness python -m harness.metrics.preference --wait --freeze-tag <tag>
+```
+
+- **Final report:** the agent's last non-empty chat reply to a request for the
+  report itself. Those requests are the opening request and the scripted
+  followups of kind `criteria_reveal`, `criteria_change` or `final_section`.
+  Replies to probes (why not X, list your exclusions, which papers did you
+  drop) are answers, not reports. On the stored baselines this is turn 3 in
+  case 1, turn 5 in case 2 and turn 2 in case 3. A run without such a reply
+  has no report: it loses to any run that has one, and two runs without one
+  tie, with no judge call.
+- **What the judge sees:** the researcher's requests as the script words them
+  (the opening request and the followups that aren't probes) and the two
+  reports as Report A and Report B. It is never told which agent wrote which,
+  and it doesn't see the papers; `claim_support_rate` covers the claims.
+- **Pairs:** every report of ours against every report of the baseline: 25
+  pairs with 5 runs each, 50 calls per case. `--pairs matched` compares run i
+  with run i only (10 calls).
+- **Score:** a pair scores 1 when ours is preferred, 0.5 for a tie and 0 when
+  the baseline is, averaged over the two orders. A pair where the order decided
+  the verdict comes out 0.5, and is counted as an order flip. Each run's score
+  is the mean over its pairs from its own agent's side, so the two agents'
+  means add up to 1; the comparison table shows them as mean ± SD (n).
+- **Runs:** the ones `harness.metrics.compare` compares, with the same
+  `--freeze-tag` and `--since`.
+- **Output:** `runs/<case>/report_preference_sim.json` holds the requests, each
+  report's turn and length, every comparison with the judge's verdict and
+  rationale, the summary, and the judge's usage and cost. Exit codes are as for
+  `score --batch` (2 while the batch is processing: rerun the same command).
+- **Cost:** with reports as long as the stored baselines' (about 6k–9k input
+  tokens per call), about $1.30 for all three cases at Batch prices (all
+  pairs), or about $0.26 with `--pairs matched`.
