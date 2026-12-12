@@ -40,7 +40,7 @@ class TestBudgetConfig(unittest.TestCase):
         b = load_budget()
         self.assertEqual(b["cap"], MAX_TOOL_CALLS)
         self.assertEqual(sum(b["split"].values()) + b["reserve"], b["cap"])
-        self.assertEqual(b["split"], {"search": 10, "chase": 5, "full_record": 13, "status": 8})
+        self.assertEqual(b["split"], {"search": 10, "chase": 5, "full_record": 19, "status": 2})   # 11 Dec re-fit
         self.assertGreaterEqual(b["chase"]["max_seeds"], 4)                 # §4.1: 4-6 seeds
 
     def test_rejects_a_bad_budget(self):

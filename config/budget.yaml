@@ -10,10 +10,13 @@ reserve: 4              # kept for the reply and a same-turn "why not X"
 split:                  # per-step ceilings for the work; they sum to cap - reserve
   search: 10            # approved queries run per turn
   chase: 5              # get_references for the seeds, get_citations for the top ones
-  full_record: 13       # get_paper for title-only forwards and screener splits. PROVISIONAL: sized from the
-                        # fake screener (seeded 15% + 5% splits); set again once real screening runs
-  status: 8             # notice sweep, preprint checks, then get_citations per included paper;
-                        # status also gets whatever the earlier steps left unused
+  full_record: 19       # get_paper for title-only forwards and screener splits. Set from the dev1 Gemini runs
+                        # (11 Dec re-fit, DESIGN.md §12): with screener B recall-oriented, resolve wanted 18-45
+                        # records per working turn against 15-16 opened under 13; 19 plus the 2-3 searches left
+                        # unused opens about 22. Full records always leave the calls the notice sweep and the
+                        # preprint checks need (the status floor), so only per-paper checks give way.
+  status: 2             # the notice sweep's 2 queries; preprint checks are kept by the floor, and get_citations per
+                        # included paper uses whatever the earlier steps left unused
 chase:
   max_seeds: 4          # included papers whose reference lists are fetched (§4.1: 4-6)
   citations_for_top: 1  # of those, how many also get get_citations
