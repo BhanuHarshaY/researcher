@@ -268,3 +268,25 @@ docker compose run --rm harness python -m harness.metrics.score runs/<case>/<age
 
 It rewrites `reward.json` and `judgments.json` and keeps the original cost
 metrics.
+
+**Through the Message Batches API** (half the judge price; DESIGN.md §7.1), for
+paid runs, which start with `--no-score`:
+
+```
+docker compose run --rm harness python -m harness.metrics.score --batch runs/<case>/<agent>/<mode>/*/
+docker compose run --rm harness python -m harness.metrics.score --batch --wait runs/<case>/<agent>/<mode>/*/
+```
+
+- **Same scores.** The scoring code is the same; only the judge's API calls go
+  through batches.
+- **Rounds.** A few judge calls depend on earlier answers (the claims re-judge,
+  exclusion grounding), so scoring usually takes two batches, each taking up to
+  24 hours. Without `--wait`, the command sends or collects one batch and exits
+  with status 2. Rerun the same command to go on. With `--wait`, it stays and
+  checks every minute.
+- **Output.** When every judge answer is in, it writes `reward.json`,
+  `judgments.json` and `cost.json`. Judge usage from a batch is marked
+  `"batch": true` and costs half.
+- **The store.** Answers are kept by request in `runs/_judge_batches/`
+  (gitignored), so a rerun never pays twice. A failed request is sent once
+  more; after that it counts as a judge error, like a failed synchronous call.
