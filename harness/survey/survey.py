@@ -68,6 +68,27 @@ def _ask_int(prompt: str, lo: int, hi: int, inp, out) -> int | None:
         print(f"  Please enter a whole number from {lo} to {hi}, or s to skip.", file=out, flush=True)
 
 
+def normalize_participant_id(raw: str | None) -> str | None:
+    """Trimmed, upper-case, inner spaces removed, so "p1", " P1 " and "P 1"
+    all pair up as P1 across a participant's two sessions (§8)."""
+    pid = "".join((raw or "").split()).upper()
+    return pid or None
+
+
+def _ask_participant_id(inp, out) -> str:
+    """Ask until an id is given (it pairs a participant's sessions, so it can't
+    be skipped). EOF stops the survey."""
+    while True:
+        print("Participant ID (as given by the study team):", end=" ", file=out, flush=True)
+        line = inp.readline()
+        if line == "":
+            raise _EOF
+        pid = normalize_participant_id(line)
+        if pid:
+            return pid
+        print("  The participant ID is needed to pair your sessions.", file=out, flush=True)
+
+
 def _mean(vals: list) -> float | None:
     vals = [v for v in vals if v is not None]
     return round(sum(vals) / len(vals), 3) if vals else None
@@ -85,47 +106,61 @@ def score_survey(tlx: dict, likert: dict[int, int | None]) -> dict:
     }
 
 
-def run_survey(run_dir: str | Path, inp=None, out=None) -> dict:
+def run_survey(run_dir: str | Path, inp=None, out=None, study_session: int | None = None) -> dict:
     inp, out = inp or sys.stdin, out or sys.stdout
     tlx: dict[str, int | None] = {k: None for k, *_ in NASA_TLX}
     likert: dict[int, int | None] = {n: None for n, *_ in LIKERT}
     participant_id, completed = None, False
+    skipped: list[str] = []
 
     print(f"\n{RULE}\nPOST-SESSION SURVEY (about 3 minutes). Type s to skip any question.\n{RULE}",
           file=out, flush=True)
     try:
-        print("Participant ID (as given by the study team):", end=" ", file=out, flush=True)
-        line = inp.readline()
-        if line == "":
-            raise _EOF
-        participant_id = line.strip() or None
+        participant_id = _ask_participant_id(inp, out)
 
         print("\nPart 1 of 2. Rate each from 0 to 100.", file=out, flush=True)
         for key, label, q, lo, hi in NASA_TLX:
             tlx[key] = _ask_int(f"\n{label}: {q}\n  (0 = {lo}, 100 = {hi}) >", 0, 100, inp, out)
+            if tlx[key] is None:
+                skipped.append(key)
 
         print("\nPart 2 of 2. How much do you agree? 1 = strongly disagree, 4 = neutral, "
               "7 = strongly agree.", file=out, flush=True)
         for n, _c, text, _r in LIKERT:
             likert[n] = _ask_int(f"\n{n}. {text}\n  (1-7) >", LIKERT_MIN, LIKERT_MAX, inp, out)
+            if likert[n] is None:
+                skipped.append(likert_key(n))
         completed = True
     except _EOF:
         print("\n[Input ended; remaining answers saved as null.]", file=out, flush=True)
 
-    result = save_survey(run_dir, participant_id, tlx, likert, completed)
+    result = save_survey(run_dir, participant_id, tlx, likert, completed, skipped, study_session)
     print(f"\nThank you. Survey saved. The interviewer will now ask a few short questions.\n{RULE}",
           file=out, flush=True)
     return result
 
 
+def likert_key(n: int) -> str:
+    """How a skipped Likert item is named in survey.json's "skipped" list."""
+    return f"likert_{n}"
+
+
 def save_survey(run_dir: str | Path, participant_id: str | None, tlx: dict, likert: dict,
-                completed: bool) -> dict:
+                completed: bool, skipped: list[str] | None = None, study_session: int | None = None) -> dict:
     """Write survey.json. Used by the terminal survey and the Streamlit form,
-    so both write the same file. Missing or skipped answers are None."""
+    so both write the same file. Missing or skipped answers are None;
+    "skipped" lists the questions the participant chose to skip (OD16): TLX
+    keys and likert_<n>. A None answer not in it was never reached.
+    study_session: 1 or 2 in the user study (§8), None otherwise."""
+    if study_session not in (None, 1, 2):
+        raise ValueError(f"study_session must be 1, 2 or None, not {study_session!r}")
     tlx = {k: tlx.get(k) for k, *_ in NASA_TLX}
     likert = {n: likert.get(n) for n, *_ in LIKERT}
+    order = [k for k, *_ in NASA_TLX] + [likert_key(n) for n, *_ in LIKERT]
+    skipped = [k for k in order if k in set(skipped or [])]
     result = {
-        "participant_id": participant_id,
+        "participant_id": normalize_participant_id(participant_id),
+        "study_session": study_session,
         "completed": completed,
         "completed_at": datetime.now(timezone.utc).isoformat(timespec="seconds"),
         "nasa_tlx": tlx,
@@ -135,6 +170,7 @@ def save_survey(run_dir: str | Path, participant_id: str | None, tlx: dict, like
             for n, c, text, r in LIKERT
         ],
         "likert_scale": "1 = strongly disagree, 4 = neutral, 7 = strongly agree",
+        "skipped": skipped,
         "scores": score_survey(tlx, likert),
     }
     with open(Path(run_dir) / "survey.json", "w", encoding="utf-8") as f:
@@ -148,7 +184,7 @@ def write_interview_template(run_dir: str | Path, config: dict, participant_id: 
     lines = [
         f"# Interview notes: {config.get('case')} / {config.get('agent')} / {run_dir.name}",
         "",
-        f"- Participant ID: {participant_id or ''}",
+        f"- Participant ID: {normalize_participant_id(participant_id) or ''}",
         "- Interviewer:",
         "- Date:",
         "- Duration (min):",

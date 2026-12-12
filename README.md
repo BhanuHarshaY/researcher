@@ -133,6 +133,8 @@ Each run writes `runs/<case>/<agent>/<mode>/<UTC timestamp>_<n>/`:
 | `config.json` | Case, mode, agent, models, prompt / corpus / `case.yaml` hashes, git commit, limits, start time |
 | `judgments.json` | The judge's labels behind the metrics |
 | `survey.json`, `interview_notes.md` | Human mode only |
+| `addendum.json` | User-study session 2 only: the comparative question (`shared/study_addendum.md`) |
+| `study.json` | User-study runs only (Streamlit): which study session it was and how it ended, even if aborted before the survey |
 
 `summarize` adds `summary.json` and `summary.md` to `runs/<case>/<agent>/<mode>/`,
 with mean metrics, `rerun_overlap` across runs and how many runs showed each

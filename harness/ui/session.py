@@ -28,11 +28,13 @@ unit tested with the fake provider.
 """
 from __future__ import annotations
 
+import json
 import queue
 import sys
 import threading
 import time
 from collections import deque
+from pathlib import Path
 
 from ..channel import DONE, User, UserAborted, is_done
 
@@ -122,11 +124,13 @@ class UISession:
 
     def __init__(self, case_name: str, agent_name: str, models: dict, run_session=None,
                  survey_timeout_s: float | None = SURVEY_TIMEOUT_S,
-                 idle_timeout_s: float | None = IDLE_TIMEOUT_S):
+                 idle_timeout_s: float | None = IDLE_TIMEOUT_S, study_session: int | None = None):
         if run_session is None:
             from ..run import run_session
         from ..run import load_case
         self.case_name, self.agent_name, self.models = case_name, agent_name, models
+        self.study_session = study_session   # 1 or 2 in the user study (§8); 2 adds the addendum question
+        self.participant_id: str | None = None   # from the survey
         self.case = load_case(case_name)
         self.user = StreamlitUser(self.case["spec"], idle_timeout_s=idle_timeout_s)
         self.activity: deque = deque(maxlen=500)
@@ -134,6 +138,7 @@ class UISession:
         self.survey_timeout_s = survey_timeout_s
         self.survey_status: str | None = None   # completed | not_completed | timed_out
         self.result = None
+        self.run_dir: Path | None = None   # known once run_session builds the user (the log lives here)
         self.error: BaseException | None = None
         self._run_session = run_session
         self._thread = threading.Thread(target=self._run, name=f"ui-{case_name}-{agent_name}", daemon=True)
@@ -165,15 +170,36 @@ class UISession:
         if ev["type"] in self.ACTIVITY:
             self.activity.append(ev)
 
+    def _write_study(self) -> None:
+        """study.json in every user-study run, finished or not: which session
+        it was, even when it was aborted before the survey (§8, OD16)."""
+        if self.study_session is None or self.run_dir is None or not self.run_dir.is_dir():
+            return
+        from ..survey.survey import normalize_participant_id
+        ended = ("error" if self.error is not None else
+                 f"aborted: {self.user.stop_reason}" if self.user.stop_reason else "done")
+        study = {"study_session": self.study_session, "participant_id": normalize_participant_id(self.participant_id),
+                 "case": self.case_name, "agent": self.agent_name, "ended": ended, "survey": self.survey_status}
+        try:
+            with open(self.run_dir / "study.json", "w", encoding="utf-8") as f:
+                json.dump(study, f, indent=2, ensure_ascii=False)
+                f.write("\n")
+        except OSError as e:
+            print(f"study.json not written ({type(e).__name__}: {e})", file=sys.stderr)
+
     def _survey(self, run_dir, config) -> None:
         """run_session calls this after a session that ended with /done or the
         turn cap. The page shows the survey form and puts the answers on
-        survey_inbox: a dict with participant_id, nasa_tlx {key: 0-100 or None}
-        and likert {item: 1-7 or None}, or None (stopped). survey.json and
-        interview_notes.md are always written, and this never raises, so
-        run_session goes on to write cost.json."""
+        survey_inbox: a dict with participant_id, nasa_tlx {key: 0-100 or None},
+        likert {item: 1-7 or None}, skipped [question keys] and, in study
+        session 2, addendum {choice, reason, skipped}; or None (stopped).
+        survey.json and interview_notes.md are always written (addendum.json
+        when answered), and this never raises, so run_session goes on to
+        write cost.json."""
+        from ..survey.addendum import save_addendum
         from ..survey.survey import save_survey, write_interview_template
-        self.user.outbox.put({"kind": "survey", "run_dir": str(run_dir), "config": config})
+        self.user.outbox.put({"kind": "survey", "run_dir": str(run_dir), "config": config,
+                              "study_session": self.study_session})
         try:
             answers = self.survey_inbox.get(timeout=self.survey_timeout_s)
             self.survey_status = "completed" if answers else "not_completed"
@@ -181,25 +207,38 @@ class UISession:
             answers, self.survey_status = None, "timed_out"
         answers = answers or {}
         pid = answers.get("participant_id")
+        self.participant_id = pid
         try:
             save_survey(run_dir, pid, answers.get("nasa_tlx", {}), answers.get("likert", {}),
-                        completed=bool(answers))
+                        completed=bool(answers), skipped=answers.get("skipped"), study_session=self.study_session)
         except Exception as e:  # never lose cost.json over the survey
             print(f"survey not saved ({type(e).__name__}: {e})", file=sys.stderr)
+        if answers.get("addendum") is not None:
+            add = answers["addendum"]
+            try:
+                save_addendum(run_dir, pid, config, add.get("choice"), add.get("reason"), add.get("skipped"),
+                              runs_dir=Path(run_dir).parents[3])   # runs/<case>/<agent>/human/<run>
+            except Exception as e:
+                print(f"addendum not saved ({type(e).__name__}: {e})", file=sys.stderr)
         try:
             write_interview_template(run_dir, config, pid)
         except Exception as e:
             print(f"interview notes not written ({type(e).__name__}: {e})", file=sys.stderr)
 
+    def _user_factory(self, mode, case, tools, models, recorder) -> StreamlitUser:
+        self.run_dir = Path(recorder.run_dir)
+        return self.user
+
     def _run(self) -> None:
         try:
             self.result = self._run_session(
                 self.case_name, "human", self.agent_name, models=self.models, case=self.case,
-                user_factory=lambda *a: self.user, survey=self._survey, score=False, on_event=self._on_event,
+                user_factory=self._user_factory, survey=self._survey, score=False, on_event=self._on_event,
             )
         except BaseException as e:  # shown on the page; the run folder keeps the partial trajectory
             self.error = e
         finally:
+            self._write_study()
             ok = self.result.ok if self.result is not None else False
             run_dir = str(self.result.run_dir) if self.result is not None else None
             self.user.outbox.put({"kind": "finished", "ok": ok, "run_dir": run_dir,
