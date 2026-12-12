@@ -391,6 +391,47 @@ docker compose run --rm -e ANTHROPIC_API_KEY= harness python -m harness.metrics.
   agents' κ no more than 0.1 apart. Open disagreements are listed in
   `<type>/reconcile_template.csv`.
 
+## Sensitivity check (DESIGN.md §7.1, OD9)
+
+The main judgment reads chat messages only (`reward.json`).
+`harness.metrics.sensitivity` judges our agent's scored runs again with the
+gates the user saw. Each gate's text and the user's answer go into the turn
+where they happened, before the agent's reply. Both results are reported, and
+the chat-only one is the primary result.
+
+```
+docker compose run --rm -e ANTHROPIC_API_KEY= harness python -m harness.metrics.sensitivity --dry-run runs/<case>/proposed/sim/<run>/ ...
+docker compose run --rm harness python -m harness.metrics.sensitivity --wait runs/<case>/proposed/sim/<run>/ ...
+```
+
+- **Judged again:** every judgment that reads the conversation: the paper
+  roles and status flags (the final set, the key-paper observation, and the
+  sets before the criteria change and before the drop question), the exclusion
+  probes and the drop list. Whether a judgment is made at all still follows the
+  chat, so both passes make the same judgments.
+- **Not judged again:** the claim sample still comes from chat messages, so it
+  keeps its stored labels and `claim_support_rate` is the same in both.
+- **Cost:** a judge call whose input the gates don't change gets the stored
+  chat-only answer at no cost, so any difference between the results comes from
+  the gates alone. The other calls go through the Batch API, with the store,
+  rounds and exit codes of `score --batch`. `--dry-run` lists them for free. On
+  the dev run (6 gates, a criteria change and a drop question) it found 5 calls,
+  about 165k input tokens: about $0.33 at Batch prices. Cases without a
+  criteria change need fewer calls.
+- **Which runs:** our agent's runs that were scored without judge errors and
+  whose stored scoring replays unchanged (`harness.metrics.replay`), because the
+  chat-only answers come from that replay. Otherwise nothing is sent, and the
+  runs to fix are listed.
+- **Output:** `sensitivity.json` in the run folder:
+  - `chat_only` and `chat_plus_gates`: the judged part of `reward.json`, in its
+    shape;
+  - `changed`: the metrics that differ;
+  - `gates`: the gates inserted;
+  - `judge_usage` and `cost_usd`: the new calls;
+  - `included_ids` and `judgments`: the with-gates judgments (without the claims,
+    which are in `judgments.json`).
+
+  `reward.json` and `judgments.json` don't change.
 ## Comparison tables (DESIGN.md §1, §7)
 
 `harness.metrics.compare` puts our agent next to the baseline, case by case,
