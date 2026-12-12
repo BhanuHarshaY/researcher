@@ -451,3 +451,50 @@ Two values §1 doesn't list:
   says "not measured".
 - Their cost per run at Batch judge prices is $0.89, so case 3's 2× target is
   about $1.78 per run.
+## Cost dashboard (DESIGN.md §9)
+
+`harness.metrics.cost_dashboard` tracks spending against the two budgets
+(OD22) and prices what the Claude plan still has to do. It reads run folders
+and makes no API calls.
+
+```
+docker compose run --rm -e ANTHROPIC_API_KEY= harness python -m harness.metrics.cost_dashboard
+docker compose run --rm -e ANTHROPIC_API_KEY= harness python -m harness.metrics.cost_dashboard --claude-spent 14.20 --out runs/_costs
+```
+
+- **Pricing.** Each model call is priced as `cost.json` prices it
+  (`harness/llm/pricing.py`, with the prices in `config/models.yaml`). So the
+  dashboard sees only the runs on this disk, and only the judge calls in each
+  run's `judgments.json` (a full rescore replaces them). The consoles have the
+  full record: `--claude-spent` and `--gemini-spent` take their figures, and
+  the dashboard shows how much of it isn't on this disk.
+- **Which budget.** `claude-*` calls count against the $55 Claude budget,
+  `gemini-*` calls against the $40 Gemini cap, and `fake` calls cost nothing.
+  Runs that started before 1 Dec 2026 (OD22) were paid for before the
+  budgets, except their judge calls sent through the Batch API: those are the
+  judge additions for stored runs.
+- **Which item.** After 1 Dec, a proposed sim run with the agent on Claude is
+  a final run on a test case and a calibration run on another case (not
+  `_toy`). A human session on a test case with the agent on Claude is the user
+  study, and human sessions on Gemini are the interface pilot. Other Claude
+  calls are "checks and other" (for example a dev run scored by the Claude
+  judge), and other Gemini calls are development. The sensitivity re-judge
+  isn't tracked yet.
+- **Calibration runs.** Each run's cost by role, the judge also at Batch
+  prices, its status (done, stopped by cost, failed) and its gate fallbacks,
+  LLM fallbacks and errors.
+- **The projection** prices what's left: the calibration runs
+  (`--calibration-runs`, 5 in all by default), the final runs (5 per case,
+  less the complete ones), the sensitivity re-judge (15 runs), the judge
+  additions left ($2 less what's spent) and the user study's 3-participant
+  minimum (6 sessions, less the ones done). A proposed run's agent and sim
+  user come from complete proposed sim runs on Claude; its judge, at Batch
+  prices, from proposed runs the Claude judge scored; the re-judge from the
+  judge's steps other than the claims. Where nothing is measured yet, §9's
+  estimates stand in ($1.55 for the agent, $0.07 for the sim user and $0.15
+  for the judge per run; $1.15 per session), and the output says which is
+  which. `--per-run-usd` asks what happens if a run costs that much.
+- **If it doesn't fit,** it follows §9's cut order (the user study at its
+  minimum and the reserve spent are already assumed; then 4 calibration runs
+  instead of 5) and says how many final runs the money left buys. If it fits,
+  it says how many more participants the rest pays for.
