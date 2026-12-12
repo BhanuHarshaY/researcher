@@ -480,7 +480,15 @@ def write_scores(run_dir: str | Path, reward: dict, judgments: dict) -> None:
 def main(argv=None) -> int:
     p = argparse.ArgumentParser(description="(Re)score run folders with the judge model.")
     p.add_argument("run_dirs", nargs="+")
+    p.add_argument("--batch", action="store_true",
+                   help="send the judge's calls through the Message Batches API (half price; results can take "
+                        "up to 24 h). Exits with 2 while a batch is processing: rerun the same command later")
+    p.add_argument("--wait", action="store_true", help="with --batch: stay and check until every run is scored")
+    p.add_argument("--poll", type=float, default=60, help="with --wait: seconds between checks (default 60)")
     args = p.parse_args(argv)
+    if args.batch:
+        from .batch import score_batch
+        return score_batch(args.run_dirs, wait=args.wait, poll_s=args.poll)
     failed = 0
     for d in args.run_dirs:
         reward, j = score_run(d)
