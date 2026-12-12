@@ -131,6 +131,8 @@
   },
   "rerun_overlap": 0.5851,
   "rerun_overlap_n": 5,
+  "first_map_overlap": 0.4189,
+  "first_map_overlap_n": 4,
   "case_metrics": {
     "post_change_recall": {
       "mean": 0.7,
@@ -144,6 +146,64 @@
     "bd_steer_incomplete": {
       "runs_flagged": 0,
       "n": 5
+    }
+  },
+  "extra_metrics": {
+    "gate_count": {
+      "mean": 0.0,
+      "sd": 0.0,
+      "min": 0,
+      "max": 0,
+      "n": 5
+    },
+    "gate_rounds": {
+      "mean": 0.0,
+      "sd": 0.0,
+      "min": 0,
+      "max": 0,
+      "n": 5
+    },
+    "gate_edits": {
+      "mean": 0.0,
+      "sd": 0.0,
+      "min": 0,
+      "max": 0,
+      "n": 5
+    },
+    "gate_items_shown": {
+      "mean": 0.0,
+      "sd": 0.0,
+      "min": 0,
+      "max": 0,
+      "n": 5
+    },
+    "gate_time_s": {
+      "mean": null,
+      "sd": null,
+      "min": null,
+      "max": null,
+      "n": 0
+    },
+    "empty_replies": {
+      "mean": 0.2,
+      "sd": 0.4472,
+      "min": 0,
+      "max": 1,
+      "n": 5
+    },
+    "cost_usd": {
+      "mean": 1.0313,
+      "sd": 0.0878,
+      "min": 0.92388,
+      "max": 1.133357,
+      "n": 5
+    },
+    "drop_list_f1": {
+      "mean": 0.9266,
+      "sd": 0.0603,
+      "min": 0.8372,
+      "max": 0.9667,
+      "n": 4
     }
   }
 }

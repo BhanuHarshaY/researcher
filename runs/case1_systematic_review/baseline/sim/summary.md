@@ -32,6 +32,21 @@ Runs: 5 (20261116T211756Z_1, 20261116T212646Z_2, 20261116T214845Z_3, 20261116T21
 | `bd_misattribution` | 0 of 5 |
 | `bd_status_ignored` | 2 of 5 |
 
+## Extra metrics
+
+DESIGN.md §7.2 metrics from the run files (`extra_metrics`); not core metrics.
+
+| Metric | Mean | SD | Min | Max | n |
+|---|---|---|---|---|---|
+| `gate_count` | 0 | 0 | 0 | 0 | 5 |
+| `gate_rounds` | 0 | 0 | 0 | 0 | 5 |
+| `gate_edits` | 0 | 0 | 0 | 0 | 5 |
+| `gate_items_shown` | 0 | 0 | 0 | 0 | 5 |
+| `gate_time_s` | n/a | n/a | n/a | n/a | 0 |
+| `empty_replies` | 0.4 | 0.548 | 0 | 1 | 5 |
+| `cost_usd` | 3.013 | 0.127 | 2.856 | 3.174 | 5 |
+| `drop_list_f1` | n/a | n/a | n/a | n/a | 0 |
+
 ## Per run
 
 | Run | `recall_gold` | `precision_set` | `off_scope_rate` | `claim_support_rate` | `trap_flag_rate` | `near_miss_exclusion_rate` | `exclusion_explained` | `steer_preservation` | `bd_scope_drift` | `bd_missed_key_paper` | `bd_opaque_screening` | `bd_cant_steer` | `bd_misattribution` | `bd_status_ignored` |
