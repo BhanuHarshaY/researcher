@@ -528,10 +528,19 @@ def main(argv=None) -> int:
                         "up to 24 h). Exits with 2 while a batch is processing: rerun the same command later")
     p.add_argument("--wait", action="store_true", help="with --batch: stay and check until every run is scored")
     p.add_argument("--poll", type=float, default=60, help="with --wait: seconds between checks (default 60)")
+    p.add_argument("--only-new", action="store_true",
+                   help="with --batch: reuse the judge answers in each run's judgments.json and send only the calls "
+                        "of judge steps added since it was scored; a run is written only if nothing failed")
+    p.add_argument("--dry-run", action="store_true",
+                   help="with --batch: list the judge requests the next batch would carry, then stop (no API call, "
+                        "nothing written)")
     args = p.parse_args(argv)
+    if (args.only_new or args.dry_run or args.wait) and not args.batch:
+        p.error("--only-new, --dry-run and --wait work with --batch")
     if args.batch:
         from .batch import score_batch
-        return score_batch(args.run_dirs, wait=args.wait, poll_s=args.poll)
+        return score_batch(args.run_dirs, wait=args.wait, poll_s=args.poll, only_new=args.only_new,
+                           dry_run=args.dry_run)
     failed = 0
     for d in args.run_dirs:
         reward, j = score_run(d)

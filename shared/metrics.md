@@ -268,7 +268,8 @@ and the list (`drop_list`): each entry, the listed, dropped, missed and wrongly
 listed papers, precision, recall and F1. These are two more judge calls for
 each run that answers the question. Runs scored before this metric have no
 answers for them: `harness.metrics.replay` reports that they need a paid
-rescore and leaves the metric `null`.
+rescore and leaves the metric `null`. `harness.metrics.score --batch --only-new`
+adds just these two calls to such a run (see Rescoring).
 
 The other §7.2 metrics that need judge labels (`interventions`,
 `scope_flag_rate`, `report_preference`) are not computed yet.
@@ -326,3 +327,27 @@ docker compose run --rm harness python -m harness.metrics.score --batch --wait r
 - **The store.** Answers are kept by request in `runs/_judge_batches/`
   (gitignored), so a rerun never pays twice. A failed request is sent once
   more; after that it counts as a judge error, like a failed synchronous call.
+
+**Only the new judge steps** (`--only-new`), for runs scored before a judge step
+existed (today the drop list's two calls):
+
+```
+docker compose run --rm -e ANTHROPIC_API_KEY= harness python -m harness.metrics.score --batch --only-new --dry-run runs/<case>/<agent>/<mode>/*/
+docker compose run --rm harness python -m harness.metrics.score --batch --only-new --wait runs/<case>/<agent>/<mode>/*/
+```
+
+- **Stored answers kept.** Every older judge call is answered from the run's
+  `judgments.json`, as replay does, so the run's labels and the metrics built
+  on them don't change. Only the new steps' calls go in the batch; their usage
+  is added to `judge_usage`, marked `"batch": true`.
+- **Whole runs only.** It takes only runs scored without judge errors. A run
+  that needs a stored answer it doesn't have (scored by older scoring code) is
+  left as it is, and its new calls aren't sent: rescore it with `--batch`. A
+  run whose new call fails is also left as it is; the log gives the error.
+- **Cost files.** `cost.json` is rewritten only where the run already has one
+  (the stored baselines don't). `cost_usd` in `reward.json` includes the new
+  calls either way.
+
+**Dry run** (`--dry-run`, with `--batch`): lists the requests the next batch
+would carry, by run and judge step, with their size. It sends nothing and
+writes nothing, so it costs nothing.
